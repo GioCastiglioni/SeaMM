@@ -77,7 +77,7 @@ recipe() {  # sets ARGS for <model> <dataset>
         else
             ARGS=(temporal=per_date_all preprocessing=seg_default decoder=per_date_upernet
                   decoder.sensor_mode=paired decoder.encode_chunk=128)
-            [ "$name" = pastis ] && ARGS+=(dataset=gb2_pastis) || ARGS+=(dataset=croptype_ss)
+            if [ "$name" = pastis ]; then ARGS+=(dataset=gb2_pastis); else ARGS+=(dataset=croptype_ss); fi
         fi
         ;;
     anysat)
@@ -86,10 +86,10 @@ recipe() {  # sets ARGS for <model> <dataset>
         # orbits, since most tiles have no ascending acquisition.
         if $single; then
             ARGS=(temporal=fixed_slot preprocessing=cls_default)
-            [ "$name" = so2sat ] && ARGS+=(model.patch_size=80)
+            if [ "$name" = so2sat ]; then ARGS+=(model.patch_size=80); fi
         else
             ARGS=(temporal=native_all preprocessing=seg_default decoder=upernet)
-            [ "$name" = pastis ] && ARGS+=(dataset=gb2_pastis +dataset.sar_orbit_mode=asc) || ARGS+=(dataset=croptype_ss)
+            if [ "$name" = pastis ]; then ARGS+=(dataset=gb2_pastis +dataset.sar_orbit_mode=asc); else ARGS+=(dataset=croptype_ss); fi
         fi
         ;;
     maestro_flairhub)
@@ -98,15 +98,14 @@ recipe() {  # sets ARGS for <model> <dataset>
         # have no ascending acquisition). So2Sat stores S2 as reflectance in [0, 1].
         if $single; then
             ARGS=(temporal=fixed_slot preprocessing=cls_raw)
-            [ "$name" = so2sat ] && ARGS+=(model.norm_fac.optical=1.0)
+            if [ "$name" = so2sat ]; then ARGS+=(model.norm_fac.optical=1.0); fi
         else
             ARGS=(temporal=maestro_dates preprocessing=seg_raw decoder=upernet)
-            [ "$name" = pastis ] && ARGS+=(dataset=gb2_pastis_orbits) || ARGS+=(dataset=croptype_ss_desc)
+            if [ "$name" = pastis ]; then ARGS+=(dataset=gb2_pastis_orbits); else ARGS+=(dataset=croptype_ss_desc); fi
         fi
         ;;
     *) echo "no recipe for model $model"; return 1 ;;
     esac
-    return 0  # a trailing `[ test ] && ...` must not make the recipe look failed
 }
 
 for model in $MODELS; do
