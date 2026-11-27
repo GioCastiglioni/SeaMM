@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+results/
+outputs/
+multirun/
+slurm_out/
+tests/
+wandb/
+docs/
+*.pth
+*.pt
+*.log
+.pytest_cache/
+.ipynb_checkpoints/
+.cache/
+scripts/env.local.sh

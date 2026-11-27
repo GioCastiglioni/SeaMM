@@ -1,0 +1,4 @@
+# Storage roots: $SEAMM_DATA, $SEAMM_OUTPUT and $SEAMM_WEIGHTS override the defaults.
+data_root: ${oc.env:SEAMM_DATA,${oc.env:HOME}/workspace/datasets}
+output_root: ${oc.env:SEAMM_OUTPUT,results}
+weights_root: ${oc.env:SEAMM_WEIGHTS,${oc.env:HOME}/workspace/models}

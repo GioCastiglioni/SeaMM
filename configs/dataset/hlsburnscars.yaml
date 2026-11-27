@@ -1,0 +1,31 @@
+# HLS Burn Scars: one HLS date, burn-scar segmentation (seamm.data.datasets.hlsburnscars).
+# data_min/data_max are placeholders.
+# Download helper (never automatic): HLSBurnScars.download(root_path, download_url).
+
+_target_: seamm.data.datasets.hlsburnscars.HLSBurnScars
+reference_date: "2018-01-01"   # origin of the per-date L-TAE time encoding (days since)
+dataset_name: HLSBurnScars
+root_path: ${paths.data_root}/HLSBurnScars
+download_url: "https://huggingface.co/datasets/ibm-nasa-geospatial/hls_burn_scars/resolve/main/hls_burn_scars.tar.gz?download=true"
+img_size: 512
+multi_modal: false
+fold_config: 1
+support_test: true
+
+ignore_index: -1
+num_classes: 2
+classes:
+  - Not burned
+  - Burn scar
+distribution: [0.88889, 0.11111]
+
+bands:
+  optical: ["B2", "B3", "B4", "B8A", "B11", "B12"]
+data_mean:
+  optical: [0.033349706741586264, 0.05701185520536176, 0.05889748132001316, 0.2323245113436119, 0.1972854853760658, 0.11944914225186566]
+data_std:
+  optical: [0.02269135568823774, 0.026807560223070237, 0.04004109844362779, 0.07791732423672691, 0.08708738838140137, 0.07241979477437814]
+data_min:
+  optical: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+data_max:
+  optical: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

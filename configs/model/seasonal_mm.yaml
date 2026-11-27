@@ -1,0 +1,36 @@
+# SeasonalMM (docs/ARCHITECTURE.md, section 2). Stem and fusion come from model/stem and model/fusion.
+defaults:
+  - stem: alexnet
+  - fusion: vit_s
+  - _self_
+
+_target_: seamm.models.seasonal_mm.SeasonalMM
+input_bands:              # SSL4EO-S12 v1.1 order (seamm.constants.SSL4EO_BANDS)
+  optical: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B9, B11, B12]
+  sar: [VV, VH]
+sensor_fusion: sum        # sum | block | tokens | concat (concat pairs frame t of every sensor; a dropped frame becomes missing bands)
+sensor_block:             # sensor_fusion=block: transformer block(s) over each season's S1+S2 tokens, then attention pooling
+  depth: 1
+  heads: null              # null = the fusion preset's heads
+  mlp_ratio: 4.0
+stem_sharing: shared      # shared: one stem per sensor for every season | per_season: one stem (and converter) per sensor and season (CoMM-style modality-specific encoders)
+missing_bands: zero       # zero | learned (absent bands -> learned per-band value, present ones rescaled by C/|present|)
+group_axis: season        # season (G=4) | sensor (G=2, needs tokens) | season_sensor (G=8, needs tokens)
+pool: cls                 # cls | mean
+slot_pool: mean           # mean | attn (zero-init query, trained downstream only)
+doy_encoding:             # off by default: dates nearly identify a sample (shortcut, see 2.4)
+  enabled: false
+  n_harmonics: 4
+  hemisphere_aware: true
+  jitter_days: 0.0
+  dropout: 0.0
+geo_encoding: false       # same shortcut risk
+projector:                # ReMM head; set to null downstream
+  hidden_dim: 512
+  out_dim: 256
+  sync_bn: true
+pyramid:
+  source: hybrid          # hybrid: stem levels (stride 4, 8, 16) + last fusion layer | fusion: all from fusion tokens
+  layers: null            # null = evenly spaced, e.g. [2, 5, 8, 11] for depth 12
+  group_agg: concat       # concat | mean
+input_size: 224

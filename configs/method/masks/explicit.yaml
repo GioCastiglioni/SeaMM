@@ -1,0 +1,13 @@
+# Explicit subsets: group names, season abbreviations (V, O, I, P) or "V+I" strings.
+# The full set is appended when missing.
+_target_: seamm.methods.masks.MaskSampler
+strategy: explicit
+n_extra: 0
+explicit:
+  - [V]
+  - [O]
+  - [I]
+  - [P]
+  - [V, I]
+  - [O, P]
+weights: uniform

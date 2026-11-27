@@ -1,0 +1,23 @@
+# In-distribution pretraining on a map-style downstream dataset (train split; val for the validation
+# loss). Same ops as the downstream preprocessing: the encoder's bands, CPU normalisation, then the
+# season assignment / composites of temporal/*.yaml, then a resize to model.input_size. The random
+# resized crops, flips and jitter of the views run on the GPU (method.views). The target is ignored.
+train:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: train
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder
+
+val:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: val
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder

@@ -1,0 +1,5 @@
+# Cross entropy over non-ignored targets (0 instead of NaN for a fully ignored batch).
+_target_: seamm.engine.downstream.CrossEntropyLoss
+ignore_index: ${oc.select:dataset.ignore_index,-100}
+label_smoothing: 0.0
+weight: null

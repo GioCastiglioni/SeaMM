@@ -1,0 +1,27 @@
+# CR-DCL-Cross: cosine alignment + cross-view negatives, positive dropped.
+# Paper values: reg_weight (lambda) 1.0, temperature 0.1 (cosine only), mix_rho 0.95 (composites only).
+defaults:
+  - masks: all
+  - views: seasonal_default
+  - _self_
+
+_target_: seamm.methods.remm.ReMMMethod
+name: cr_dcl_cross
+loss:
+  _target_: seamm.methods.remm_loss.RegularizedAlignmentLoss
+  alignment: cosine
+  regularizer: neg-samples-dcl-cross
+  reg_weight: 1.0
+  mix_rho: 0.95  # unused by the neg-samples family
+  temperature: 0.1
+  num_slices: 4096
+  weights: null
+  stop_grad: false
+  pairwise: matmul
+dense:
+  weight: 0.0
+  size: 7
+  max_tokens: 256
+  hidden_dim: 512
+  out_dim: 128
+  sampling_ratio: 2

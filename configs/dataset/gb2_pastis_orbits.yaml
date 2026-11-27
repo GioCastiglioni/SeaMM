@@ -1,0 +1,28 @@
+# GEO-Bench-2 PASTIS with the two S1 orbits as separate sensors: `sar` = ascending, `sar_desc` = descending
+# (GB2Pastis sar_orbit_mode: separate), both [VV, VH] in dB (sar_orbit_stats: null, no per-orbit z-score).
+# For encoders that read both orbits as their own modalities (MAESTRO: s1_asc, s1_des). With the default
+# z-score preprocessing the statistics below are the per-orbit ones of gb2_pastis; with seg_raw the values stay in dB.
+defaults:
+  - gb2_pastis
+  - _self_
+
+sensors: ["optical", "sar", "sar_desc"]
+sar_orbit_mode: separate
+sar_orbit_stats: null
+
+bands:
+  sar_desc: ["VV", "VH"]
+# Per-orbit statistics (gb2_pastis sar_orbit_stats): ascending for `sar`, descending for `sar_desc`.
+data_mean:
+  sar: [-10.283859, -16.865667]
+  sar_desc: [-10.348859, -16.902201]
+data_std:
+  sar: [3.0927365, 3.0264914]
+  sar_desc: [3.2164683, 3.0307400]
+# Approximate range in dB, back-converted from the z-score range of gb2_pastis (informative only).
+data_min:
+  sar: [-36.57, -43.20]
+  sar_desc: [-37.69, -43.27]
+data_max:
+  sar: [34.9, 27.3]
+  sar_desc: [36.6, 27.35]

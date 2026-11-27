@@ -1,0 +1,18 @@
+# LeJEPA (docs/ARCHITECTURE.md, 3.2). Use with model=vit_ltae_t or model=vit_ltae_s.
+# Reference recipe: vit_small, batch size 328, lr 1e-3, weight decay 0.05, 62 epochs.
+_target_: seamm.methods.lejepa.LeJEPAMethod
+lamb: 0.05
+n_global: 2
+n_local: 8          # in total: n_local / n_global per global view
+num_slices: 4096
+t_max: 5.0
+n_points: 17
+crop_scale: [0.25, 0.6]
+crop_ratio: [0.75, 1.3333333333333333]
+hflip_p: 0.5
+vflip_p: 0.5
+max_rotation_deg: 45.0
+blur_p: 0.5
+blur_kernel: 11
+blur_sigma: [0.1, 2.0]
+noise_std_ratio: 0.02

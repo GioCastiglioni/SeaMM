@@ -1,0 +1,5 @@
+# torchvision AlexNet features; conv1 rebuilt for the bands, ImageNet init from the local hub cache.
+name: alexnet
+pretrained: true
+truncate: conv5           # conv5: 13x13 at 224 px | pool5: 6x6 (CoMM)
+first_layer: standard     # standard | spectral

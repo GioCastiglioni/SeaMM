@@ -1,0 +1,7 @@
+# FusionTransformer preset vit_b; set depth to override the preset's 12 blocks.
+preset: vit_b
+depth: null
+mlp_ratio: 4.0
+dropout: 0.0
+act: quick_gelu           # quick_gelu (ReMM/CLIP) | gelu
+grad_checkpointing: false

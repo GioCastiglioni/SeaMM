@@ -1,0 +1,14 @@
+# DOFA ViT-B/16 (single date, wavelength-conditioned patch embedding), frozen reference encoder.
+# Uses every band the dataset provides; the wavelength list follows the channel order of each call.
+_target_: seamm.models.gfm.dofa.DOFA
+input_bands: ${dataset.bands}
+input_size: 224
+weights: ${paths.weights_root}/dofa_base/DOFA_ViT_base_e100.pth
+patch_size: 16
+embed_dim: 768
+depth: 12
+num_heads: 12
+mlp_ratio: 4.0
+wv_planes: 128
+output_layers: [3, 5, 7, 11]
+neck_scales: [4, 2, 1, 0.5]

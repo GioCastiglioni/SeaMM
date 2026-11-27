@@ -1,0 +1,2 @@
+# No downstream frame handling (pretraining: preprocessing/pretrain_ssl4eo.yaml assigns the seasons).
+ops: []

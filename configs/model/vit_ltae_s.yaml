@@ -1,0 +1,23 @@
+# Single-sensor ViT-Small applied per date + L-TAE over time (method=lejepa). Checkpoints load with
+# model.load_pretrained; a zero pos_embed stored in a checkpoint is loaded as is.
+_target_: seamm.models.vit_ltae.vit.ViTLTAE
+sensor: optical
+input_bands:
+  optical: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B9, B11, B12]
+input_size: 224
+patch_size: 16
+embed_dim: 384
+depth: 12
+num_heads: 6
+mlp_ratio: 4.0
+qkv_bias: true
+output_layers: [3, 5, 7, 11]
+init_std: 0.02
+projection_dim: 64
+projector_hidden: 2048
+positional_encoding: geotime
+pos_embed: sincos
+ltae_d_model: 256
+ltae_n_head: 16
+ltae_d_k: 4
+ltae_dropout: 0.2

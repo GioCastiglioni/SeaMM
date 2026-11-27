@@ -1,0 +1,29 @@
+# Downstream segmentation (decoder: upernet, seg_linear or per_date_upernet; criterion: cross_entropy or focal).
+kind: segmentation
+encoder_lr_scale: 1.0     # lr multiplier of encoder parameters when decoder.finetune=true
+trainer:
+  _target_: seamm.engine.downstream.DownstreamTrainer
+  _partial_: true
+  n_epochs: 80
+  steps_per_epoch: null
+  eval_interval: 1
+  log_interval: 10
+  precision: bf16
+  max_grad_norm: null
+  best_metric: mIoU     # macro; the checkpoint scored on test
+  wandb_metrics: [mIoU] # val/test scalars sent to wandb besides the loss (all of them stay in the log and test_metrics.json)
+  best_mode: null         # null = max (min for loss)
+  save_frozen_encoder: false
+  nan_check: log
+  time_budget_hours: null
+  use_wandb: ${oc.select:use_wandb,false}
+  wandb_project: ${oc.select:wandb_project,seamm}
+  wandb_name: null
+evaluator:
+  _target_: seamm.engine.evaluator.Evaluator
+  kind: ${task.kind}
+  num_classes: ${dataset.num_classes}
+  ignore_index: ${oc.select:dataset.ignore_index,-1}
+  threshold: 0.5
+  precision: ${task.trainer.precision}
+  max_steps: null

@@ -1,0 +1,19 @@
+# PANGAEA per-date protocol (use with temporal=per_date): every date is encoded alone, the per-date
+# maps are aggregated over time per pyramid level by a module trained downstream, then UperNet.
+_target_: seamm.decoders.per_date.PerDateDecoder
+num_classes: ${dataset.num_classes}
+head: upernet        # or linear / mlp for classification on the aggregated pooled embedding
+aggregator: ltae     # ltae (one LTAE2d per level) | linear (nn.Linear(n_frames, 1), PANGAEA) | mean
+n_frames: null       # aggregator=linear only: dates per sample (temporal n, times the sensors if separate)
+sensor_mode: separate  # separate: each (sensor, frame) alone | paired: frame t of every sensor together
+finetune: false
+channels: 512
+pool_scales: [1, 2, 3, 6]
+dropout: 0.0
+ltae_n_head: 16
+ltae_d_k: 4
+ltae_d_model: null   # null = level channels (PANGAEA)
+ltae_dropout: 0.2
+positional_encoding: normal  # normal: LTAE sinusoid (T=1000) of days since dataset.reference_date | doy | null (PANGAEA)
+reference_date: ${oc.select:dataset.reference_date,null}
+encode_chunk: null   # encode the B*T single-date inputs in chunks of this size

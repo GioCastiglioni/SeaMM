@@ -1,0 +1,38 @@
+# SSL4EO-S12 v1.1 (S2L2A + S1GRD, 4 dates per location), streamed as webdataset shards.
+# Instantiate with split=train|val. len(dataset) is the per-rank number of samples per epoch.
+_target_: seamm.data.datasets.ssl4eo_web.SSL4EOWeb
+dataset_name: ssl4eo_web
+# Local mirror with {split}/{S2L2A,S1GRD}/ssl4eos12_shard_XXXXXX.tar; null streams from download_url.
+root_path: null
+download_url: https://huggingface.co/datasets/embed2scale/SSL4EO-S12-v1.1/resolve/main
+sensors: [optical, sar]
+img_size: 264
+ignore_index: -1
+num_classes: 0
+n_samples: {train: 243968, val: 2176}
+n_shards: {train: 477, val: 5}
+shard_size: 512
+# Shuffle buffer over raw members (about 5 MB each with both sensors): memory per worker ~ buffer * 5 MB.
+shuffle_buffer: 200
+shuffle_initial: 50
+seed: ${oc.select:seed,0}
+resampled: null      # null: with replacement for train, ordered for val
+cloud_frac: true     # metadata.optical.cloud_frac from cloud_mask classes 3 (thin) and 4 (thick)
+handler: warn        # warn: count, log and skip broken samples; raise: fail
+key_lookahead: 16
+# Shard reader for download_url. python: resumes a dropped connection with a Range request and sends
+# $HF_TOKEN (read-only, exported by scripts/env.sh) to huggingface.co only; curl: webdataset's anonymous
+# curl pipe, where a dropped connection (curl exit 92) loses the rest of the shard.
+http_opener: python
+# Keep S2 int16 / S1 float16 up to the GPU (pair with NormalizeMeanStd on_device: true); false decodes float32.
+keep_dtype: true
+bands:
+  optical: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B9, B11, B12]
+  sar: [VV, VH]
+# Official v1.1 statistics (seamm.constants.SSL4EO_MEAN / SSL4EO_STD; checked by tests/test_ssl4eo_web.py).
+data_mean:
+  optical: [793.243, 924.863, 1184.553, 1340.936, 1671.402, 2240.082, 2468.412, 2563.244, 2627.704, 2711.071, 2416.714, 1849.625]
+  sar: [-12.577, -20.265]
+data_std:
+  optical: [1160.144, 1201.092, 1219.943, 1397.225, 1400.035, 1373.136, 1429.17, 1485.025, 1447.836, 1652.703, 1471.002, 1365.307]
+  sar: [5.179, 5.872]

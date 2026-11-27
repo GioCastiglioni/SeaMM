@@ -1,0 +1,33 @@
+# Same as seg_default without NormalizeMeanStd: values stay raw, for encoders that divide by their own
+# constant (MAESTRO: norm_fac). BandPadding fills missing bands with 0 in raw units.
+# Downstream segmentation.
+# Order: ops (bands on native frames) -> extra_ops (temporal/*.yaml: seasons, frame selection or
+# composites) -> post_ops (resize to the encoder input, run once T is reduced).
+# BandPadding outputs exactly the encoder's bands (missing ones are 0, extra ones
+# are dropped); the image is resized bilinearly and the target with nearest neighbour.
+train:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: train
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder
+
+val:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: val
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder
+
+test:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: test
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder

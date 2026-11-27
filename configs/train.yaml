@@ -1,0 +1,59 @@
+# Downstream training: python -m seamm.run --config-name=train dataset=<name> [overrides]
+# temporal=season_composite | season_frames | per_date (with decoder=per_date_upernet) | single_date;
+# task=segmentation | classification | multilabel with the matching preprocessing, decoder, criterion.
+# The model config must match the pretraining one (input bands, stem, fusion); pretrained=<encoder.pth>.
+# run.py drops the pretraining projector (model.projector=null) downstream.
+defaults:
+  - paths: default
+  - dataset: ???
+  - preprocessing: seg_default
+  - temporal: season_composite
+  - seasons: meteorological
+  - model: seasonal_mm
+  - decoder: upernet
+  - task: segmentation
+  - criterion: cross_entropy
+  - optimizer: adamw
+  - lr_scheduler: cosine
+  - _self_
+  - override hydra/job_logging: disabled
+  - override hydra/hydra_logging: disabled
+
+seed: 0
+deterministic: false
+device: auto
+batch_size: 8             # per process (per GPU)
+val_batch_size: ${batch_size}
+num_workers: 4
+val_num_workers: 4
+prefetch_factor: null
+val: true
+test: true                # score best.pth on the test split at the end
+
+pretrained: null          # encoder.pth from pretraining (or a checkpoint for vit_ltae_*); null = random init
+finetune: false           # false: frozen encoder (probing); true: the encoder is trained too
+
+exp_name: null            # null: <timestamp>_<decoder>_<model>_<dataset>
+exp_dir: null
+resume: false
+
+use_wandb: false
+wandb_project: seamm
+
+decoder:
+  finetune: ${finetune}
+
+ddp:
+  find_unused_parameters: false
+  sync_bn: true           # decoder BatchNorms become SyncBatchNorm under DDP
+  timeout_minutes: 30
+
+hydra:
+  run:
+    dir: .
+  sweep:
+    dir: ${paths.output_root}/multirun/${now:%Y%m%d_%H%M%S}
+    subdir: ${hydra.job.num}
+  output_subdir: null
+  job:
+    chdir: false

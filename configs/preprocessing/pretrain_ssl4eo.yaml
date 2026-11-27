@@ -1,0 +1,34 @@
+# Pretraining on SSL4EO-S12 v1.1 (4 dates per sensor); use temporal=none: the seasons are assigned here.
+# Order: ops -> extra_ops -> post_ops.
+# Seasons come from the dates: cyclic one-to-one for S2, S1 anchored on the nearest S2 date.
+# Normalisation is deferred (on_device): samples stay int16 / float16 and to_model_input normalises on the GPU.
+# The crop (to the encoder input size) runs before the band ops so they touch fewer pixels.
+train:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: train
+  ops:
+    - _target_: seamm.data.preprocessing.AssignSeasons
+      mode: cyclic
+      sar_mode: anchor
+      anchor_max_days: 45
+      max_center_distance_days: null
+    - _target_: seamm.data.preprocessing.RandomCropNoTarget
+    - _target_: seamm.data.preprocessing.BandFilter
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+      on_device: true
+  post_ops: []
+
+val:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: val
+  ops:
+    - _target_: seamm.data.preprocessing.AssignSeasons
+      mode: cyclic
+      sar_mode: anchor
+      anchor_max_days: 45
+      max_center_distance_days: null
+    - _target_: seamm.data.preprocessing.CenterCropNoTarget
+    - _target_: seamm.data.preprocessing.BandFilter
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+      on_device: true
+  post_ops: []

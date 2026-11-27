@@ -1,0 +1,18 @@
+# One composite per season, the input layout of pretraining (T = 4 per sensor, slot order V, O, I, P).
+# Every frame goes to the season of its own date (hemisphere-aware). S2: per-pixel geometric median
+# over the bands (Roberts, Mueller & McIntyre 2017, IEEE TGRS; modified Weiszfeld as in their hdstats
+# code and Open Data Cube: start at the mean, eps 1e-4 in reflectance, <= 1000 iterations); unit_scale
+# maps the stored S2 values to reflectance (1e-4 for L2A integers; set 1.0 for data already in [0, 1]).
+# S1: per-band median in dB (the Sentinel-1 rule of Presto / openmapflow). An empty season becomes a
+# zero frame with slot -1 (masked by the model).
+# Series longer than a year (e.g. PASTIS, Sep 2018 - Nov 2019) merge both years of a season.
+ops:
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null
+  - _target_: seamm.data.preprocessing.SeasonalComposite
+    reducers: {optical: geomedian, sar: median}
+    unit_scale: {optical: 1.0e-4}
+    geomedian_eps: 1.0e-4
+    geomedian_maxiters: 1000

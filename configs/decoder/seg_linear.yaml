@@ -1,0 +1,6 @@
+# Dense linear probe (ReMM protocol): 1x1 conv on one feature level, logits upsampled to the input.
+_target_: seamm.decoders.probes.SegLinearProbe
+num_classes: ${dataset.num_classes}
+level: -1
+finetune: false
+groups: null

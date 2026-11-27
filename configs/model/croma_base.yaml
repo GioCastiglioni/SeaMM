@@ -1,0 +1,10 @@
+# CROMA joint (base): S1 + S2 of the same date; frozen reference encoder.
+_target_: seamm.models.gfm.croma.CROMAJoint
+input_bands:
+  optical: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B9, B11, B12]
+  sar: [VV, VH]
+input_size: 120
+weights: ${paths.weights_root}/croma_base/CROMA_base.pt
+size: base
+output_layers: [1, 2, 3, 5]
+neck_scales: [4, 2, 1, 0.5]

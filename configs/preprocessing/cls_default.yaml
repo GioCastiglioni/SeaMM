@@ -1,0 +1,31 @@
+# Downstream classification and multilabel (scalar or [K] targets, untouched by the spatial ops).
+# Order: ops -> extra_ops (temporal/*.yaml) -> post_ops.
+train:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: train
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder
+
+val:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: val
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder
+
+test:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: test
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+  post_ops:
+    - _target_: seamm.data.preprocessing.ResizeToEncoder

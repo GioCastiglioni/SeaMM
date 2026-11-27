@@ -1,0 +1,6 @@
+# CoMM / ReMM masks: singletons + full set (5 for 4 seasons).
+_target_: seamm.methods.masks.MaskSampler
+strategy: comm
+n_extra: 0
+explicit: null
+weights: uniform

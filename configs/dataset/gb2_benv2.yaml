@@ -1,0 +1,62 @@
+# BigEarthNet v2 from GEO-Bench-2 (aialliance/benv2): S2 + S1 at one date, 19-label multilabel
+# (seamm.data.datasets.geobench2.GB2BENv2), read from the .tortilla with GEO-Bench-2's split (20000/4000/4000).
+# The S1 GeoTIFFs store [VH, VV] (channel 0 ~-19 dB) although GEO-Bench-2 names them [VV, VH]; the
+# reader returns [VV, VH]. Statistics: GEO-Bench-2 benv2_stats_satmae.json (train split), S1 reordered.
+# Class names must match the tortilla's `labels` strings exactly (they are mapped by name).
+# Download (never automatic): python tools/download_geobench2.py benv2 --dest ${paths.data_root}/geobench2
+
+_target_: seamm.data.datasets.geobench2.GB2BENv2
+dataset_name: GB2BENv2
+root_path: ${paths.data_root}/geobench2/benv2
+files: [geobench_benv2.tortilla]
+download_url: null
+img_size: 120
+multi_modal: true
+fold_config: null
+support_test: true
+reference_date: "2017-06-13"  # origin of the L-TAE time positional encoding: earliest stac:time_start in the data
+
+sensors: ["optical", "sar"]
+max_frames: null
+
+ignore_index: -1
+num_classes: 19
+classes:
+  - Urban fabric
+  - Industrial or commercial units
+  - Arable land
+  - Permanent crops
+  - Pastures
+  - Complex cultivation patterns
+  - "Land principally occupied by agriculture, with significant areas of natural vegetation"
+  - Agro-forestry areas
+  - Broad-leaved forest
+  - Coniferous forest
+  - Mixed forest
+  - Natural grassland and sparsely vegetated areas
+  - "Moors, heathland and sclerophyllous vegetation"
+  - "Transitional woodland, shrub"
+  - "Beaches, dunes, sands"
+  - Inland wetlands
+  - Coastal wetlands
+  - Inland waters
+  - Marine waters
+# class_frequencies of benv2_stats_satmae.json (fraction of train samples with the label)
+distribution: [0.146184, 0.029898, 0.374199, 0.06255, 0.177234, 0.213542, 0.252404, 0.063652, 0.266627, 0.316556, 0.328876, 0.028446, 0.027093, 0.271635, 0.003155, 0.048728, 0.002504, 0.124449, 0.151893]
+
+bands:
+  optical: ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B9", "B11", "B12"]
+  sar: ["VV", "VH"]
+# Normalisation = GEO-Bench-2's default (ZScoreNormalizer with the dataset's `normalization_stats`).
+data_mean:
+  optical: [355.962, 414.373, 594.096, 559.043, 919.41, 1794.66, 2091.46, 2241.52, 2288.03, 2289.54, 1556.96, 973.827]
+  sar: [-12.0919, -18.9633]
+data_std:
+  optical: [512.342, 541.949, 532.58, 607.02, 646.341, 1041.35, 1231.79, 1340.47, 1316.03, 1267.4, 984.293, 753.208]
+  sar: [4.57489, 5.39607]
+data_min:
+  optical: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  sar: [-65.3005, -66.5271]
+data_max:
+  optical: [11450.0, 20592.0, 18640.0, 17280.0, 16706.0, 16408.0, 16285.0, 16280.0, 16071.0, 13792.0, 15351.0, 15213.0]
+  sar: [33.5545, 24.3281]

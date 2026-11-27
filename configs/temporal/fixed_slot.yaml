@@ -1,0 +1,7 @@
+# Single-date data whose modalities are the sensors (e.g. BEN-v2, So2Sat with model.group_axis=sensor):
+# every frame goes to one fixed season slot, so the season (unused as a modality) cannot act as a
+# per-sample code, and data without dates (So2Sat) need none.
+ops:
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: fixed
+    fixed_slot: 0

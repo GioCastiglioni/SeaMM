@@ -1,0 +1,23 @@
+# Pretraining with a PretrainModule (model + method).
+kind: pretrain
+trainer:
+  _target_: seamm.engine.pretrainer.Pretrainer
+  _partial_: true
+  n_epochs: 100
+  steps_per_epoch: null   # required for iterable (webdataset) loaders; default len(train_loader)
+  eval_interval: 1        # epochs between validations (0 = never); the last epoch is always validated
+  val_steps: null         # cap on validation batches per rank
+  log_interval: 50
+  precision: bf16         # bf16 | fp16 | fp32; autocast on CUDA only, fp32 on CPU
+  max_grad_norm: null     # clipping off by default; the norm is logged anyway
+  seed: ${oc.select:seed,0}
+  val_seed: null          # null = seed; fixed so validation losses are comparable across epochs
+  best_metric: loss       # any validation scalar returned by the method
+  best_mode: min
+  save_optimizer_in_best: false
+  nan_check: log          # log | step | off
+  max_skipped_steps: 10
+  time_budget_hours: null # stop cleanly before an epoch that would not fit (SLURM chains)
+  use_wandb: ${oc.select:use_wandb,false}
+  wandb_project: ${oc.select:wandb_project,seamm}
+  wandb_name: null

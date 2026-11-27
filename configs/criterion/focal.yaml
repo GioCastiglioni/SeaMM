@@ -1,0 +1,5 @@
+# Softmax focal loss over non-ignored targets.
+_target_: seamm.engine.downstream.FocalLoss
+gamma: 2.0
+ignore_index: ${oc.select:dataset.ignore_index,-100}
+weight: null

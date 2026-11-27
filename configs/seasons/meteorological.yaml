@@ -1,0 +1,5 @@
+# Meteorological seasons (JJA, SON, DJF, MAM); northern centres Jul 16, Oct 16, Jan 15, Apr 15.
+# Read by the Preprocessor as seasons_cfg; season ops use it unless they set their own values.
+scheme: meteorological
+hemisphere_aware: true   # shift the day of year by half a year where lat_deg < 0
+centers: null            # optional override: {summer: "MM-DD", autumn: ..., winter: ..., spring: ...}

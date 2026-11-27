@@ -1,0 +1,4 @@
+name: resnet50
+pretrained: false         # ImageNet weights only if cached in ~/.cache/torch/hub/checkpoints
+dilate_last: false        # true keeps stride 16 in layer4
+first_layer: standard     # standard | spectral

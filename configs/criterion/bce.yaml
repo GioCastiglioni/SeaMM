@@ -1,0 +1,2 @@
+# Multilabel: binary cross entropy on logits (targets are cast to float by the trainer).
+_target_: torch.nn.BCEWithLogitsLoss

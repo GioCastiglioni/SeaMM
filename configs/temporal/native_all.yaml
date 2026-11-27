@@ -1,0 +1,6 @@
+# Every date of every sensor, read as one series by models with native temporal handling.
+ops:
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null

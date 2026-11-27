@@ -1,0 +1,62 @@
+# So2Sat LCZ42 from GEO-Bench-2 (aialliance/so2sat): S2 + S1, one undated frame, 17-class
+# classification (seamm.data.datasets.geobench2.GB2So2Sat), GEO-Bench-2 split 19992/986/986 (balanced).
+# Units differ from SSL4EO: S2 is reflectance in [0, 1] (float32) and S1 holds zero-mean values (not dB).
+# S1 channels are named [VV, VH] positionally as GEO-Bench-2 declares (its statistics tables disagree
+# on which is which; statistics are positional, so normalisation is unaffected).
+# No date or location in the files: epoch_days = 0 and lat/lon = 0.0, so season slots must come
+# from a fixed-slot assignment.
+# Statistics: mean/std over the full train split (datasets/so2sat/arrays/meta.json, positional);
+# min/max: tools/gb2_stats.py gb2_so2sat --n 4000 (train).
+
+_target_: seamm.data.datasets.geobench2.GB2So2Sat
+dataset_name: GB2So2Sat
+root_path: ${paths.data_root}/so2sat
+files: [geobench_so2sat.tortilla]
+download_url: null
+img_size: 32
+multi_modal: true
+fold_config: null
+support_test: true
+reference_date: null  # origin of the L-TAE time positional encoding; none: the data has no dates
+
+sensors: ["optical", "sar"]
+max_frames: null
+
+ignore_index: -1
+num_classes: 17
+classes:
+  - Compact high-rise
+  - Compact middle-rise
+  - Compact low-rise
+  - Open high-rise
+  - Open middle-rise
+  - Open low-rise
+  - Lightweight low-rise
+  - Large low-rise
+  - Sparsely built
+  - Heavy industry
+  - Dense Trees
+  - Scattered trees
+  - "Bush, scrub"
+  - Low plants
+  - Bare rock or paved
+  - Bare soil or sand
+  - Water
+distribution: [0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824, 0.058824]  # 1176 train samples per class
+
+bands:
+  optical: ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B11", "B12"]
+  sar: ["VV", "VH"]
+# Normalisation = GEO-Bench-2's default (ZScoreNormalizer with the dataset's `normalization_stats`).
+data_mean:
+  optical: [0.129512, 0.117254, 0.113824, 0.127177, 0.170687, 0.192814, 0.185502, 0.207309, 0.17685, 0.128496]
+  sar: [-2.40437e-05, -2.91483e-05]
+data_std:
+  optical: [0.0414236, 0.0519626, 0.0733252, 0.0693644, 0.0750555, 0.0855887, 0.086505, 0.0939712, 0.102389, 0.0922747]
+  sar: [0.215611, 0.544301]
+data_min:
+  optical: [0.0001, 0.0001, 0.0001, 0.0001, 0.0132, 0.0001, 0.0001, 0.0001, 0.0001, 0.0001]
+  sar: [-107.636, -107.636]
+data_max:
+  optical: [2.8, 2.081, 2.8, 2.8001, 1.5424, 1.4009, 2.625, 1.0473, 1.5607, 1.3089]
+  sar: [37.7786, 66.395]

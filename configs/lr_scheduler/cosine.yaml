@@ -1,0 +1,8 @@
+# Per-iteration linear warmup then cosine down to lr * eta_min_ratio at the last step.
+# Built by seamm.engine.optim.build_scheduler(partial, optimizer, n_epochs, steps_per_epoch).
+_target_: seamm.engine.optim.cosine_with_warmup
+_partial_: true
+_convert_: all
+warmup_epochs: 5
+warmup_start_factor: 0.01
+eta_min_ratio: 1e-3

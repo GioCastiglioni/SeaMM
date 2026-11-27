@@ -1,0 +1,16 @@
+# MAESTRO's date protocol (maestro/dataset/dataset.py, PASTIS config): 16 S2 dates, 4 S1 ascending and 4 S1
+# descending dates, each the frame closest to the pixel-wise median of its chunk of the series (chunk_median).
+# Single-date series are left as they are. Slots only mark valid frames (the model reads real dates).
+ops:
+  - _target_: seamm.data.preprocessing.TemporalSubsample
+    n: 16
+    mode: chunk_median
+    sensors: [optical]
+  - _target_: seamm.data.preprocessing.TemporalSubsample
+    n: 4
+    mode: chunk_median
+    sensors: [sar, sar_desc]
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null

@@ -1,0 +1,36 @@
+# CropTypeMapping (southsudan): S2 time series, 4 crop classes (seamm.data.datasets.croptypemapping).
+# lat/lon is a country constant.
+# Download helper (never automatic): CropTypeMapping.download(root_path, download_url).
+
+_target_: seamm.data.datasets.croptypemapping.CropTypeMapping
+reference_date: "2017-01-01"   # origin of the per-date L-TAE time encoding (days since)
+dataset_name: CropTypeMapping
+root_path: ${paths.data_root}/croptypemapping
+download_url: "https://drive.google.com/drive/folders/1WhVObtFOzYFiXBsbbrEGy1DUtv7ov7wF?usp=sharing"
+img_size: 64
+multi_modal: false
+fold_config: 1
+support_test: true
+
+country: southsudan
+max_frames: null  # cap on T: sorted random subset in train, evenly spaced in val/test
+
+ignore_index: -1
+num_classes: 4
+classes:
+  - Sorghum
+  - Maize
+  - Rice
+  - Groundnut
+distribution: [0.7606, 0.0953, 0.0772, 0.0669]
+
+bands:
+  optical: ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B11", "B12"]
+data_mean:
+  optical: [2002.80983324, 1934.69763854, 1950.52695728, 2118.03289163, 2680.53533621, 2990.20321604, 2854.33330732, 3199.84264252, 2359.10358708, 1635.78050918]
+data_std:
+  optical: [2088.29870245, 2005.24411719, 2114.33415792, 2076.9284807, 2057.58795513, 2118.58382915, 2046.90343002, 2127.27514341, 1314.90780036, 1046.3737369]
+data_min:
+  optical: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+data_max:
+  optical: [13787.0, 13586.0, 14617.0, 14437.0, 14656.0, 15154.0, 14732.0, 15241.0, 14354.0, 14883.0]

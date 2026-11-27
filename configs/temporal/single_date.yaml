@@ -1,0 +1,10 @@
+# One date per sensor (the middle one of a series; uni-temporal datasets pass through), placed in the
+# slot of its season; the other slots are absent.
+ops:
+  - _target_: seamm.data.preprocessing.TemporalSubsample
+    n: 1
+    mode: evenly
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null

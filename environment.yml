@@ -1,0 +1,38 @@
+# conda env create -f environment.yml && conda activate SeaMM
+# Versions are the ones the test suite was run with. torch 2.7 wheels from PyPI ship CUDA 12.6.
+name: SeaMM
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - torch==2.7.1
+      - torchvision==0.22.1
+      - timm==1.0.24
+      - hydra-core==1.3.2
+      - omegaconf==2.3.0
+      - numpy==2.2.6
+      - pandas==2.3.3
+      - pyarrow==22.0.0
+      - pyyaml==6.0.3
+      # GEO-Bench-2 (.tortilla) and the downstream datasets
+      - h5py==3.16.0
+      - rasterio==1.4.4
+      - tifffile==2026.1.14
+      - pyproj==3.7.2
+      - mgrs==1.5.1
+      # SSL4EO-S12 v1.1 streaming (zarr 2 API)
+      - zarr==2.18.0
+      - webdataset==1.0.2
+      - fsspec==2025.10.0
+      # dataset download helpers
+      - huggingface_hub==1.4.1
+      - gdown==5.2.1
+      - google-cloud-storage==3.8.0
+      # logging, profiling tools and tests
+      - wandb==0.26.0
+      - psutil==7.2.2
+      - scikit-learn==1.8.0
+      - pytest==9.0.2

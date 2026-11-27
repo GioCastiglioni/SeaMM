@@ -1,0 +1,10 @@
+# Every date of the series, for the per-date decoder (decoder=per_date_upernet, sensor_mode=paired):
+# each optical date is paired with the nearest SAR acquisition, encoded alone, and the dates are
+# aggregated with an L-TAE. For single-date reference models.
+ops:
+  - _target_: seamm.data.preprocessing.PairNearestDates
+    anchor: optical
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null

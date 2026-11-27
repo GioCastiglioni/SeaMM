@@ -1,0 +1,28 @@
+# Deterministic synthetic SITS (seamm.data.datasets.synthetic) for smoke tests and debugging.
+# The target of segmentation / classification / multilabel depends on a summer-minus-winter difference.
+_target_: seamm.data.datasets.synthetic.SyntheticSITS
+reference_date: "2020-01-01"   # origin of the per-date L-TAE time encoding (days since)
+dataset_name: synthetic
+task: ${oc.select:task.kind,pretrain}
+length: {train: 64, val: 16, test: 16}
+sensors: [optical, sar]
+frames: {optical: 4, sar: 4}   # an int, or [min, max] drawn per sample
+img_size: 64
+num_classes: 2
+seed: ${oc.select:seed,0}
+lat_range: [0.0, 70.0]
+random_hemisphere: true
+span_days: 365
+signal_strength: 1.5
+noise: 0.3
+cloud_frac: true
+ignore_index: -1
+bands:
+  optical: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B9, B11, B12]
+  sar: [VV, VH]
+data_mean:
+  optical: [793.243, 924.863, 1184.553, 1340.936, 1671.402, 2240.082, 2468.412, 2563.244, 2627.704, 2711.071, 2416.714, 1849.625]
+  sar: [-12.577, -20.265]
+data_std:
+  optical: [1160.144, 1201.092, 1219.943, 1397.225, 1400.035, 1373.136, 1429.17, 1485.025, 1447.836, 1652.703, 1471.002, 1365.307]
+  sar: [5.179, 5.872]

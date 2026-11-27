@@ -1,0 +1,6 @@
+# Linear head on the pooled embedding encoder(x, out="pooled")[0].
+_target_: seamm.decoders.probes.ClsHead
+num_classes: ${dataset.num_classes}
+kind: linear
+finetune: false
+groups: null

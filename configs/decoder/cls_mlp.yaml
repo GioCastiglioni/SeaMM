@@ -1,0 +1,9 @@
+# Classification MLP on the pooled embedding: (Linear, LayerNorm, GELU, Dropout) x 2, Linear.
+_target_: seamm.decoders.probes.ClsHead
+num_classes: ${dataset.num_classes}
+kind: mlp
+hidden: 512
+n_hidden: 2
+dropout: 0.15
+finetune: false
+groups: null

@@ -1,0 +1,6 @@
+name: vit_stem
+patch_size: 16            # 8 or 16
+embed_dim: 192
+depth: 2
+num_heads: 3
+first_layer: standard     # standard | spectral

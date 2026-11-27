@@ -1,0 +1,11 @@
+# TerraMind v1 base (ViT-B, S2L2A + S1GRD tokens in one sequence), frozen reference encoder.
+# The S2 order is TerraMind's own: B1..B8A, B9 (water vapour; L2A has no B10), B11, B12.
+_target_: seamm.models.gfm.terramind.TerraMind
+input_bands:
+  optical: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B9, B11, B12]
+  sar: [VV, VH]
+input_size: 224
+weights: ${paths.weights_root}/terramind_base/TerraMind_v1_base.pt
+size: base
+output_layers: [3, 5, 7, 11]
+neck_scales: [4, 2, 1, 0.5]

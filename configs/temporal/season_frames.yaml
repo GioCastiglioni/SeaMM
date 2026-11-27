@@ -1,0 +1,11 @@
+# Real acquisitions, at most `max_per_slot` per season (Prithvi-style bins): random ones in train,
+# evenly spaced ones in val/test. Frames sharing a slot are averaged by the model (slot_pool=mean).
+ops:
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null
+  - _target_: seamm.data.preprocessing.FrameSelect
+    max_per_slot: 1
+    train: random
+    eval: evenly

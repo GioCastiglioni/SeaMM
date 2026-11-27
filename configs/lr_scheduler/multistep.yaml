@@ -1,0 +1,8 @@
+# Per-iteration linear warmup then lr * gamma^k after each milestone (fractions of the post-warmup steps).
+_target_: seamm.engine.optim.multistep_with_warmup
+_partial_: true
+_convert_: all
+milestones: [0.75, 0.9]
+gamma: 0.1
+warmup_epochs: 5
+warmup_start_factor: 0.01

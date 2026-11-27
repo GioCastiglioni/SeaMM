@@ -1,0 +1,52 @@
+# Pretraining: python -m seamm.run --config-name=pretrain [overrides]
+# (torchrun --nproc_per_node=N -m seamm.run --config-name=pretrain ... under SLURM).
+# Examples: method=cr | cr_cross | cr_dcl | cr_dcl_cross | mix | mix_cross | remm | remm_cross,
+# method/masks=comm, model/stem=resnet18, model/fusion=vit_t, model.fusion.depth=1,
+# method=lejepa model=vit_ltae_t (LeJEPA).
+defaults:
+  - paths: default
+  - dataset: ssl4eo_web
+  - preprocessing: pretrain_ssl4eo
+  - temporal: none
+  - seasons: meteorological
+  - model: seasonal_mm
+  - method: remm
+  - optimizer: adamw
+  - lr_scheduler: cosine
+  - task: pretrain
+  - _self_
+  - override hydra/job_logging: disabled
+  - override hydra/hydra_logging: disabled
+
+seed: 0
+deterministic: false
+device: auto              # auto (cuda:LOCAL_RANK if available, else cpu) | cpu | cuda
+batch_size: 128           # per process (per GPU); the global batch is batch_size * world_size
+val_batch_size: ${batch_size}
+num_workers: 8
+val_num_workers: 4
+prefetch_factor: null
+val: true                 # build the validation stream / split
+
+exp_name: null            # null: <timestamp>_<method>_<model>_<dataset>
+exp_dir: null             # null: ${paths.output_root}/${exp_name}; set it (with resume=true) to continue a run
+resume: false
+init_checkpoint: null     # optional weights loaded into the model before training (model.load_pretrained)
+
+use_wandb: false
+wandb_project: seamm
+
+ddp:
+  find_unused_parameters: false
+  sync_bn: false          # convert every BatchNorm to SyncBatchNorm (the projector already syncs)
+  timeout_minutes: 30
+
+hydra:
+  run:
+    dir: .                # run.py creates the experiment directory itself (same name on every rank)
+  sweep:
+    dir: ${paths.output_root}/multirun/${now:%Y%m%d_%H%M%S}
+    subdir: ${hydra.job.num}
+  output_subdir: null
+  job:
+    chdir: false

@@ -1,0 +1,9 @@
+# UperNet on encoder(x, out="features"): Feature2Pyramid(encoder.neck_scales) + PPM/FPN head.
+# Built by run.py as instantiate(cfg.decoder, encoder=model).
+_target_: seamm.decoders.upernet.UperNet
+num_classes: ${dataset.num_classes}
+channels: 512
+finetune: false
+pool_scales: [1, 2, 3, 6]
+dropout: 0.0
+groups: null  # e.g. [V] to probe a subset of encoder.group_names

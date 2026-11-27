@@ -1,0 +1,8 @@
+# GEO-Bench-2 PASTIS read from precomputed season composites (tools/gb2_pastis_cache.py): same splits,
+# bands, statistics and targets as gb2_pastis; use it only with temporal=season_composite.
+defaults:
+  - gb2_pastis
+  - _self_
+
+_target_: seamm.data.datasets.geobench2.GB2PastisComposites
+cache_root: ${paths.data_root}/geobench2/pastis_composites

@@ -1,0 +1,11 @@
+# PANGAEA multi-temporal protocol: n evenly spaced dates per sensor (first and last included), each
+# kept as its own frame with the slot of its date; the PerDateDecoder encodes every frame alone and
+# aggregates over time. Series with at most n dates are kept whole.
+ops:
+  - _target_: seamm.data.preprocessing.TemporalSubsample
+    n: 6
+    mode: evenly
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null
