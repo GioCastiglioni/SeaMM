@@ -1,4 +1,4 @@
-"""Conversion from a collated batch (docs/ARCHITECTURE.md, 1.3) to the model input dict."""
+"""Conversion from a collated batch to the model input dict."""
 
 import torch
 

@@ -1,4 +1,4 @@
-# SeasonalMM (docs/ARCHITECTURE.md, section 2). Stem and fusion come from model/stem and model/fusion.
+# SeasonalMM. Stem and fusion come from model/stem and model/fusion.
 defaults:
   - stem: alexnet
   - fusion: vit_s

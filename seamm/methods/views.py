@@ -1,4 +1,4 @@
-"""Batched two-view augmentation for season-slot inputs (docs/ARCHITECTURE.md, 3.1).
+"""Batched two-view augmentation for season-slot inputs.
 
 Geometry (RandomResizedCrop, flips, rot90) is drawn per sample and shared by every frame and
 sensor of that sample within a view, so seasons and sensors stay co-registered. Photometric noise

@@ -1,4 +1,4 @@
-"""Group subsets (masks) used by the multi-mask objective (docs/ARCHITECTURE.md, 3.1)."""
+"""Group subsets (masks) used by the multi-mask objective."""
 
 from functools import lru_cache
 from itertools import combinations

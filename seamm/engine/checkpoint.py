@@ -1,4 +1,4 @@
-"""Checkpoints (docs/ARCHITECTURE.md, section 5).
+"""Checkpoints.
 
 Full state: {"model", "method", "optimizer", "scheduler", "scaler", "epoch" (completed),
 "global_step", "best", "wandb_id", "config"}. Files in the experiment directory: `last.pth`,

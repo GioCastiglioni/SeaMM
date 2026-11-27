@@ -29,7 +29,7 @@ keep_dtype: true
 bands:
   optical: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B9, B11, B12]
   sar: [VV, VH]
-# Official v1.1 statistics (seamm.constants.SSL4EO_MEAN / SSL4EO_STD; checked by tests/test_ssl4eo_web.py).
+# Official v1.1 statistics (seamm.constants.SSL4EO_MEAN / SSL4EO_STD).
 data_mean:
   optical: [793.243, 924.863, 1184.553, 1340.936, 1671.402, 2240.082, 2468.412, 2563.244, 2627.704, 2711.071, 2416.714, 1849.625]
   sar: [-12.577, -20.265]

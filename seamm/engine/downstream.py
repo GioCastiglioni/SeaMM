@@ -63,7 +63,7 @@ class FocalLoss(nn.Module):
 
 
 class DownstreamTrainer(BaseTrainer):
-    """kind is taken from the evaluator. Loaders yield collated batches (ARCHITECTURE.md 1.3) with
+    """kind is taken from the evaluator. Loaders yield collated batches with
     `target`; evaluation and test loaders should use misc.ShardedEvalSampler (a padded
     DistributedSampler duplicates samples and is reported)."""
 

@@ -12,11 +12,11 @@ brightness: 0.2
 contrast: 0.2
 optical_noise_std: 0.05
 sar_noise_std: 0.1
-# Occasional S1 dropout so S2-only downstream inputs stay in distribution (DESIGN.md section 6).
+# Occasional S1 dropout so S2-only downstream inputs stay in distribution.
 # A float p drops one random sensor of a two-sensor slot; a dict gives per-sensor probabilities.
 sensor_dropout:
   sar: 0.3
-# Band-subset sampling for the optical sensor (DESIGN.md section 6), off while p = 0. With probability
+# Band-subset sampling for the optical sensor, off while p = 0. With probability
 # p per sample and view, only a subset of bands is kept (the rest zeroed and flagged absent): a random
 # subset (m ~ U{1..C}, then m bands) with probability random_frac, else one catalogue entry. Pair it with
 # model.missing_bands=learned. same_across_seasons=false draws one subset per frame instead.

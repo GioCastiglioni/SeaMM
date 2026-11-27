@@ -1,4 +1,4 @@
-"""Shared pieces of the downstream datasets (sample contract: docs/ARCHITECTURE.md, 1.1).
+"""Shared pieces of the downstream datasets.
 
 Every dataset returns raw values (normalisation is a preprocessing op), all frames of each sensor in
 chronological order, and per-sensor `epoch_days` (days since 1970-01-01). Day of year is never

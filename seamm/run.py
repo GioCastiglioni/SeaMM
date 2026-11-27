@@ -1,4 +1,4 @@
-"""Single entry point for pretraining and downstream training (docs/ARCHITECTURE.md, section 5).
+"""Single entry point for pretraining and downstream training.
 
     python -m seamm.run --config-name=pretrain [overrides]            # one process, CPU or 1 GPU
     torchrun --nproc_per_node=N -m seamm.run --config-name=train ...  # DDP

@@ -1,4 +1,4 @@
-"""Training loops: a shared base and the method-agnostic pretraining loop (ARCHITECTURE.md 3, 5).
+"""Training loops: a shared base and the method-agnostic pretraining loop.
 
 Per step: move the batch, forward under autocast (bf16/fp16 on CUDA only, fp32 on CPU), backward
 (GradScaler only for fp16), optional clipping (the pre-clip norm is logged), optimizer step,

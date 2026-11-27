@@ -1,4 +1,4 @@
-"""Batch collation for SITS samples (docs/ARCHITECTURE.md, 1.3)."""
+"""Batch collation for SITS samples."""
 
 from __future__ import annotations
 

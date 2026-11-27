@@ -1,4 +1,4 @@
-"""Pretraining method interface (docs/ARCHITECTURE.md, section 3)."""
+"""Pretraining method interface."""
 
 from dataclasses import dataclass
 

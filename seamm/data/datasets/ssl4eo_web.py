@@ -3,7 +3,7 @@
 Layout: `{root}/{split}/{S2L2A,S1GRD}/ssl4eos12_shard_XXXXXX.tar`; each tar member
 `<key>.zarr.zip` is a consolidated zarr v2 store with `bands` (time, band, y, x) (S2L2A int16, S1GRD
 float16 in dB), `band`, `time` (ns since 1970), `center_lat`, `center_lon` and, for S2, `cloud_mask`
-(SEnSeI-v2 classes; 3 thin and 4 thick cloud). Samples follow docs/ARCHITECTURE.md 1.1, with all 4
+(SEnSeI-v2 classes; 3 thin and 4 thick cloud). Samples carry all 4
 frames per sensor in date order. Pretraining samples carry no target.
 
 S1/S2 members are joined by key (mismatches are counted and logged), the training stream is seeded per
@@ -219,7 +219,7 @@ def open_stores(sample: dict, sensors: list[str]) -> dict:
 
 def build_sample(stores: dict, sensors: list[str], bands: dict, cloud_frac: bool = True,
                  keep_dtype: bool = False) -> dict:
-    """Zarr-like stores of every sensor -> sample dict of docs/ARCHITECTURE.md 1.1 (keep_dtype: see `read_sensor`)."""
+    """Zarr-like stores of every sensor -> sample dict (keep_dtype: see `read_sensor`)."""
     image, meta = {}, {}
     lat = lon = None
     for s in sensors:
@@ -239,7 +239,7 @@ def build_sample(stores: dict, sensors: list[str], bands: dict, cloud_frac: bool
 
 def decode_sample(sample: dict, sensors: list[str], bands: dict, cloud_frac: bool = True,
                   keep_dtype: bool = False) -> dict:
-    """Raw joined members -> sample dict of docs/ARCHITECTURE.md 1.1 (keep_dtype: see `read_sensor`)."""
+    """Raw joined members -> sample dict (keep_dtype: see `read_sensor`)."""
     return build_sample(open_stores(sample, sensors), sensors, bands, cloud_frac, keep_dtype)
 
 

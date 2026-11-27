@@ -1,4 +1,4 @@
-"""Season slots from acquisition dates (docs/ARCHITECTURE.md, 1.2).
+"""Season slots from acquisition dates.
 
 Pure functions on numpy arrays; the ones that take or return per-frame vectors also accept torch
 tensors and give back tensors. Days are 0-based calendar days of the year (Jan 1 = 0); circular

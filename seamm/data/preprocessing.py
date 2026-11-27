@@ -1,4 +1,4 @@
-"""Per-sample preprocessing (docs/ARCHITECTURE.md, 1.1-1.2).
+"""Per-sample preprocessing.
 
 `Preprocessor` runs `ops -> extra_ops -> post_ops`: per-band ops, then the seasonal ops of a
 `temporal/` config, then spatial ops (cheaper once T is reduced). `op.setup(meta) -> meta` is called in

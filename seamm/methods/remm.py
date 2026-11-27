@@ -1,4 +1,4 @@
-"""ReMMMethod: CR / Mix / ReMM pretraining on season subsets (docs/ARCHITECTURE.md, 3.1)."""
+"""ReMMMethod: CR / Mix / ReMM pretraining on season subsets."""
 
 import copy
 

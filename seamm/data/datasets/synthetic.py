@@ -1,4 +1,4 @@
-"""Deterministic synthetic SITS dataset following the sample contract (docs/ARCHITECTURE.md, 1.1).
+"""Deterministic synthetic SITS dataset following the sample contract.
 
 Every pixel has a seasonal amplitude `a(x, y)`: one band per sensor (`signal_band`) follows
 `mean + std * a * cos(2 pi (d - d_summer) / 365.25)` with `d` the hemisphere-shifted day of year, so
