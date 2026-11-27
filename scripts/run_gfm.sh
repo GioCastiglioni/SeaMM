@@ -106,6 +106,7 @@ recipe() {  # sets ARGS for <model> <dataset>
         ;;
     *) echo "no recipe for model $model"; return 1 ;;
     esac
+    return 0  # a trailing `[ test ] && ...` must not make the recipe look failed
 }
 
 for model in $MODELS; do
