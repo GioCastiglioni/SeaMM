@@ -1,18 +1,20 @@
-# CropTypeMapping (southsudan): S2 time series, 4 crop classes (seamm.data.datasets.croptypemapping).
-# lat/lon is a country constant.
-# Download helper (never automatic): CropTypeMapping.download(root_path, download_url).
+# CropTypeMapping South Sudan (Rustowicz et al. 2019; SustainBench / PANGAEA release): S2 + S1 series, 64 px,
+# 4 crop classes, official train/val/test splits (seamm.data.datasets.croptypemapping, tools/download_croptype.py).
+# Statistics: PANGAEA's configs/dataset/croptypemapping.yaml. lat/lon is a country constant.
 
 _target_: seamm.data.datasets.croptypemapping.CropTypeMapping
 reference_date: "2017-01-01"   # origin of the per-date L-TAE time encoding (days since)
 dataset_name: CropTypeMapping
 root_path: ${paths.data_root}/croptypemapping
-download_url: "https://drive.google.com/drive/folders/1WhVObtFOzYFiXBsbbrEGy1DUtv7ov7wF?usp=sharing"
+download_url: null
 img_size: 64
-multi_modal: false
+multi_modal: true
 fold_config: 1
 support_test: true
 
 country: southsudan
+sensors: ["optical", "sar"]
+sar_orbit_mode: merge  # merge | separate (sar = ascending, sar_desc = descending) | asc | desc
 max_frames: null  # cap on T: sorted random subset in train, evenly spaced in val/test
 
 ignore_index: -1
@@ -22,15 +24,20 @@ classes:
   - Maize
   - Rice
   - Groundnut
-distribution: [0.7606, 0.0953, 0.0772, 0.0669]
+distribution: [0.6795, 0.0851, 0.069, 0.0598]
 
 bands:
   optical: ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B11", "B12"]
+  sar: ["VV", "VH"]
 data_mean:
-  optical: [2002.80983324, 1934.69763854, 1950.52695728, 2118.03289163, 2680.53533621, 2990.20321604, 2854.33330732, 3199.84264252, 2359.10358708, 1635.78050918]
+  optical: [2031.16920682, 1961.43060316, 1979.41012191, 2145.66313603, 2700.28841168, 3006.88002707, 2870.5346053, 3215.05569934, 2367.76517845, 1645.22422113]
+  sar: [-9.44869226, -15.3094007]
 data_std:
-  optical: [2088.29870245, 2005.24411719, 2114.33415792, 2076.9284807, 2057.58795513, 2118.58382915, 2046.90343002, 2127.27514341, 1314.90780036, 1046.3737369]
+  optical: [2112.21251357, 2027.46443505, 2136.80409481, 2100.72540842, 2082.19262389, 2142.97310584, 2071.28295354, 2152.28899028, 1334.5474462, 1059.03926125]
+  sar: [4.10761933, 5.67646377]
 data_min:
   optical: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  sar: [-24.94717798, -34.38814055]
 data_max:
-  optical: [13787.0, 13586.0, 14617.0, 14437.0, 14656.0, 15154.0, 14732.0, 15241.0, 14354.0, 14883.0]
+  optical: [2122.0, 13586.0, 14617.0, 14437.0, 14656.0, 15154.0, 14732.0, 15241.0, 14482.0, 14883.0]
+  sar: [1.55260473, 1.51483255]

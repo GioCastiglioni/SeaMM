@@ -1,9 +1,10 @@
-"""CropTypeMapping (Rustowicz et al. 2019, SustainBench): S2 series over Ghana / South Sudan, 4 classes.
+"""CropTypeMapping (Rustowicz et al. 2019, SustainBench): S2 and S1 series over Ghana / South Sudan, 4 classes.
 
-Layout under root_path/<country>/ (country = 'ghana' or 'southsudan'):
+Layout under root_path/<country>/ (country = 'ghana' or 'southsudan'; tools/download_croptype.py):
     list_eval_partition.csv            id, partition (0 train, 1 val, 2 test)
-    npy/<country>_<id:06d>.npz         's2' [C, 64, 64, T] (also 's1' and 'planet', not loaded)
+    npy/<country>_<id:06d>.npz         's2' [10, 64, 64, T2], 's1' [>=2, 64, 64, T1] (VV, VH first)
     s2/s2_<country>_<id:06d>.json      {"dates": ["YYYY-MM-DD", ...]}, one per stored frame
+    s1/s1_<country>_<id:06d>.json      {"dates": [...], "orbits": ["asc" | "desc", ...]}
     truth/<country>_<id:06d>.npz       'truth' [64, 64], classes 1..4 -> 0..3, everything else -> -1
 
 Frames and dates are sorted together by date; a corrupt npz falls through to the next sample with
@@ -19,7 +20,7 @@ import zipfile
 import numpy as np
 import torch
 
-from seamm.constants import OPTICAL
+from seamm.constants import OPTICAL, SAR
 from seamm.data.datasets.base import SITSDataset, epoch_days_array
 
 COUNTRY_LATLON = {"ghana": (7.95, -1.03), "southsudan": (7.00, 30.00)}
@@ -36,11 +37,18 @@ def map_labels(label: np.ndarray) -> np.ndarray:
 
 
 class CropTypeMapping(SITSDataset):
-    download_hint = (
-        "Download it with seamm.data.datasets.croptypemapping.CropTypeMapping.download(root_path, download_url)"
-    )
+    download_hint = "Download it with tools/download_croptype.py (scripts/download_croptype.sbatch)"
 
-    def __init__(self, country: str = "ghana", **kwargs):
+    available_sensors = (OPTICAL, SAR, "sar_desc")
+    ORBIT_SENSORS = {"merge": {SAR: None}, "separate": {SAR: "asc", "sar_desc": "desc"},
+                     "asc": {SAR: "asc"}, "desc": {SAR: "desc"}}
+
+    def __init__(self, country: str = "ghana", sar_orbit_mode: str = "merge", **kwargs):
+        """sar_orbit_mode: merge (both orbits in `sar`) | separate (`sar` ascending, `sar_desc` descending)
+        | asc | desc (one orbit in `sar`)."""
+        if sar_orbit_mode not in self.ORBIT_SENSORS:
+            raise ValueError(f"sar_orbit_mode must be one of {sorted(self.ORBIT_SENSORS)}, got {sar_orbit_mode!r}")
+        self.sar_orbit_mode = sar_orbit_mode
         super().__init__(**kwargs)
         if country not in COUNTRY_LATLON:
             raise ValueError(f"country must be one of {sorted(COUNTRY_LATLON)}, got {country!r}")
@@ -58,13 +66,26 @@ class CropTypeMapping(SITSDataset):
     def _path(self, folder: str, name: str) -> str:
         return os.path.join(self.root_path, self.country, folder, name)
 
+    def _meta(self, kind: str, loc: str) -> dict:
+        with open(self._path(kind, f"{kind}_{self.country}_{loc}.json")) as f:
+            return json.load(f)
+
     def _load(self, idx: int) -> dict:
         loc = self.ids[idx]
-        s2 = np.load(self._path("npy", f"{self.country}_{loc}.npz"))["s2"]  # [C, H, W, T]
-        with open(self._path("s2", f"s2_{self.country}_{loc}.json")) as f:
-            days = epoch_days_array(json.load(f)["dates"])
+        arrays = np.load(self._path("npy", f"{self.country}_{loc}.npz"))
         image, dates = {}, {}
-        image[OPTICAL], dates[OPTICAL] = self.take_frames(np.moveaxis(s2, -1, 0), days)
+        if OPTICAL in self.sensors:
+            days = epoch_days_array(self._meta("s2", loc)["dates"])
+            image[OPTICAL], dates[OPTICAL] = self.take_frames(np.moveaxis(arrays["s2"], -1, 0), days)
+        wanted = {s: o for s, o in self.ORBIT_SENSORS[self.sar_orbit_mode].items() if s in self.sensors}
+        if wanted:
+            meta = self._meta("s1", loc)
+            days, orbits = epoch_days_array(meta["dates"]), np.asarray(meta.get("orbits", []))
+            s1 = np.moveaxis(arrays["s1"][:2], -1, 0)  # [T, 2 (VV, VH), H, W]
+            for sensor, orbit in wanted.items():
+                keep = np.ones(len(days), bool) if orbit is None else orbits == orbit
+                if keep.any():  # a sample without frames of that orbit has no such sensor
+                    image[sensor], dates[sensor] = self.take_frames(s1[keep], days[keep])
         truth = np.load(self._path("truth", f"{self.country}_{loc}.npz"))["truth"]
         target = torch.from_numpy(map_labels(truth))
         return self.make_sample(image, target, self.lat, self.lon, dates)
@@ -77,22 +98,3 @@ class CropTypeMapping(SITSDataset):
             except zipfile.BadZipFile:
                 warnings.warn(f"{self.dataset_name}: corrupt npz for id {self.ids[j]}, using the next sample")
         raise RuntimeError(f"{self.dataset_name}: every npz file is unreadable")
-
-    @staticmethod
-    def download(root_path: str, download_url: str) -> None:
-        """Fetch the SustainBench Google Drive folder into root_path and unpack it (needs gdown)."""
-        import shutil
-        import tarfile
-
-        import gdown
-
-        os.makedirs(root_path, exist_ok=True)
-        gdown.download_folder(url=download_url, output=root_path, quiet=False, use_cookies=False)
-        archive = os.path.join(root_path, "archive.tar.gz")
-        with tarfile.open(archive, "r:gz") as tar:
-            tar.extractall(path=root_path)
-        os.remove(archive)
-        inner = os.path.join(root_path, "africa_crop_type_mapping_v1.0")
-        for item in os.listdir(inner):
-            shutil.move(os.path.join(inner, item), os.path.join(root_path, item))
-        os.rmdir(inner)

@@ -119,9 +119,13 @@ python -m seamm.run --config-name=train dataset=bigearthnet task=multilabel prep
 checkpoint with the best validation score (`task.trainer.best_metric`: mIoU, macro F1 or macro
 accuracy) is scored on the test split at the end of the run.
 
-Dataset configs expect their data under `paths.data_root`; loaders never download on their own.
-GEO-Bench-2 datasets are fetched with `tools/download_geobench2.py`, and the PASTIS season
-composites can be precomputed with `tools/gb2_pastis_cache.py` (`dataset=gb2_pastis_cached`).
+Dataset configs expect their data under `paths.data_root`; loaders never download on their own:
+- GEO-Bench-2 (PASTIS, BEN-v2, So2Sat): `tools/download_geobench2.py`;
+- CropTypeMapping South Sudan (S1 + S2 series, official splits, the release used by SustainBench and
+  PANGAEA): `tools/download_croptype.py`, from the Source Cooperative mirror.
+
+Season composites can be precomputed once with `tools/composite_cache.py --dataset <name>` and read with
+`dataset=<name>_cached` (`gb2_pastis_cached`, `croptype_ss_cached`).
 
 ## Reference foundation models
 
@@ -142,7 +146,7 @@ python tools/download_weights.py croma_base terramind_base dofa_base anysat maes
 | `maestro_flairhub` | MAESTRO, FLAIR-HUB pretraining (base) | native (dates as tokens, MAESTRO's date selection) |
 
 `scripts/run_gfm.sh` holds the per-model settings (temporal handling, orbits, raw or normalised
-inputs) for GEO-Bench-2 So2Sat, BEN-v2 and PASTIS.
+inputs) for GEO-Bench-2 So2Sat, BEN-v2, PASTIS and CropTypeMapping South Sudan.
 
 ## CPU smoke
 
@@ -169,13 +173,16 @@ sbatch -J pre_remm --comment="ReMM alexnet+vit_s on SSL4EO, 100 epochs" scripts/
 # Downstream
 sbatch -J pastis_remm --comment="PASTIS UperNet probe of <run>" scripts/finetune.sbatch \
     dataset=pastis pretrained=results/<run>/encoder.pth
-# In-distribution CoMM (method=cr) pretraining + downstream on GEO-Bench-2 (So2Sat, BEN-v2, PASTIS)
+# In-distribution CoMM (method=cr) pretraining + downstream (So2Sat, BEN-v2, PASTIS, CropTypeMapping South Sudan)
 sbatch --comment="SeaMM in-distribution CoMM, seed 0" scripts/run_insitu.sh
 # Reference foundation models, downstream only (one model per job)
 MODELS=croma_base sbatch --comment="CROMA-B downstream on GEO-Bench-2" scripts/run_gfm.sh
 # Downloads (CPU only)
 sbatch --comment="GEO-Bench-2 PASTIS and BEN-v2" scripts/download_debug.sbatch pastis benv2
 sbatch --comment="reference model weights" scripts/download_weights.sbatch croma_base dofa_base
+sbatch --comment="CropTypeMapping South Sudan" scripts/download_croptype.sbatch --country southsudan
+# Season-composite cache (CPU only)
+sbatch --comment="CropTypeMapping composites" scripts/composite_cache.sbatch --dataset croptype_ss
 ```
 
 ## License

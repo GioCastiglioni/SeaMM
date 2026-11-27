@@ -12,12 +12,13 @@
 #SBATCH --time=1-00:00:00
 #SBATCH --gres=gpu:1
 
-# Downstream evaluation of frozen reference foundation models on GEO-Bench-2, with the protocol of
+# Downstream evaluation of frozen reference foundation models on GEO-Bench-2 and CropTypeMapping South Sudan,
+# with the protocol of
 # scripts/run_insitu.sh. Single-date models (CROMA, TerraMind, DOFA) encode every date of a series alone
 # (S1 paired with the nearest S2 date) and an L-TAE aggregates the dates; AnySat and MAESTRO read the
 # series with their own temporal mechanism.
 # Environment: MODELS ("croma_base terramind_base dofa_base anysat maestro_flairhub"), DATASETS
-# ("so2sat benv2 pastis"), SEED (0), RUN_ROOT (results/gfm), USE_WANDB (true), WANDB_PROJECT (SeaMM-GB2),
+# ("so2sat benv2 pastis croptype_ss"), SEED (0), RUN_ROOT (results/gfm), USE_WANDB (true), WANDB_PROJECT (SeaMM-GB2),
 # DOWN_EPOCHS (80), SMOKE (unset; 1 = a few steps per stage, no wandb, output under results/gfm_smoke).
 #   MODELS=croma_base sbatch --comment="GFM downstream: CROMA-B on So2Sat, BEN-v2, PASTIS" scripts/run_gfm.sh
 #   SMOKE=1 sbatch --qos=debug --time=01:00:00 --comment="GFM downstream smoke" scripts/run_gfm.sh
@@ -28,7 +29,7 @@ check_comment
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 
 MODELS=${MODELS:-"croma_base terramind_base dofa_base anysat maestro_flairhub"}
-DATASETS=${DATASETS:-"so2sat benv2 pastis"}
+DATASETS=${DATASETS:-"so2sat benv2 pastis croptype_ss"}
 SEED=${SEED:-0}
 USE_WANDB=${USE_WANDB:-true}
 WANDB_PROJECT=${WANDB_PROJECT:-SeaMM-GB2}
@@ -64,38 +65,43 @@ wandb_args() {  # wandb_args <dataset> <model>
 TASK_so2sat=(dataset=gb2_so2sat task=classification decoder=cls_linear criterion=cross_entropy)
 TASK_benv2=(dataset=gb2_benv2 task=multilabel decoder=cls_linear criterion=bce)
 TASK_pastis=(task=segmentation criterion=cross_entropy)
+TASK_croptype_ss=(task=segmentation criterion=cross_entropy)
 
 recipe() {  # sets ARGS for <model> <dataset>
-    local model=$1 name=$2 single
-    [ "$name" = pastis ] && single=false || single=true
+    local model=$1 name=$2 single=false
+    case $name in so2sat|benv2) single=true ;; esac
     case $model in
     croma_base|terramind_base|dofa_base)
         if $single; then
             ARGS=(temporal=fixed_slot preprocessing=cls_default)
         else
-            ARGS=(dataset=gb2_pastis temporal=per_date_all preprocessing=seg_default decoder=per_date_upernet
+            ARGS=(temporal=per_date_all preprocessing=seg_default decoder=per_date_upernet
                   decoder.sensor_mode=paired decoder.encode_chunk=128)
+            [ "$name" = pastis ] && ARGS+=(dataset=gb2_pastis) || ARGS+=(dataset=croptype_ss)
         fi
         ;;
     anysat)
         # Patch size in metres (10 m pixels): 40 m, and 80 m on 32 px So2Sat as in AnySat's own probe.
-        # On PASTIS only the ascending S1 orbit, the one AnySat was pretrained with.
+        # PASTIS: only the ascending S1 orbit, the one AnySat was pretrained with. CropTypeMapping: both
+        # orbits, since most tiles have no ascending acquisition.
         if $single; then
             ARGS=(temporal=fixed_slot preprocessing=cls_default)
             [ "$name" = so2sat ] && ARGS+=(model.patch_size=80)
         else
-            ARGS=(dataset=gb2_pastis +dataset.sar_orbit_mode=asc temporal=native_all preprocessing=seg_default
-                  decoder=upernet)
+            ARGS=(temporal=native_all preprocessing=seg_default decoder=upernet)
+            [ "$name" = pastis ] && ARGS+=(dataset=gb2_pastis +dataset.sar_orbit_mode=asc) || ARGS+=(dataset=croptype_ss)
         fi
         ;;
     maestro_flairhub)
-        # Raw inputs divided by MAESTRO's norm_fac; on PASTIS both S1 orbits as separate modalities and
-        # MAESTRO's own date selection (16 S2, 4 + 4 S1). So2Sat stores S2 as reflectance in [0, 1].
+        # Raw inputs divided by MAESTRO's norm_fac and MAESTRO's own date selection (16 S2, 4 per S1 orbit).
+        # PASTIS: both S1 orbits as separate modalities; CropTypeMapping: the descending orbit only (most tiles
+        # have no ascending acquisition). So2Sat stores S2 as reflectance in [0, 1].
         if $single; then
             ARGS=(temporal=fixed_slot preprocessing=cls_raw)
             [ "$name" = so2sat ] && ARGS+=(model.norm_fac.optical=1.0)
         else
-            ARGS=(dataset=gb2_pastis_orbits temporal=maestro_dates preprocessing=seg_raw decoder=upernet)
+            ARGS=(temporal=maestro_dates preprocessing=seg_raw decoder=upernet)
+            [ "$name" = pastis ] && ARGS+=(dataset=gb2_pastis_orbits) || ARGS+=(dataset=croptype_ss_desc)
         fi
         ;;
     *) echo "no recipe for model $model"; return 1 ;;

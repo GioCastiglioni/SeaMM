@@ -1,0 +1,19 @@
+# CropTypeMapping South Sudan with S2 and only the descending S1 orbit, as sensor `sar_desc`, for encoders that
+# read each S1 orbit as its own modality (MAESTRO: s1_des): 561 of the 687 tiles have no ascending acquisition.
+# The sar_desc statistics are the S1 ones of croptype_ss; with seg_raw the values stay in dB.
+defaults:
+  - croptype_ss
+  - _self_
+
+sensors: ["optical", "sar_desc"]
+sar_orbit_mode: separate
+bands:
+  sar_desc: ["VV", "VH"]
+data_mean:
+  sar_desc: [-9.44869226, -15.3094007]
+data_std:
+  sar_desc: [4.10761933, 5.67646377]
+data_min:
+  sar_desc: [-24.94717798, -34.38814055]
+data_max:
+  sar_desc: [1.55260473, 1.51483255]
