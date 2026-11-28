@@ -14,3 +14,4 @@ output_layers: [1, 2, 3]  # joint blocks (0-based, of 6) read as levels, plus th
 date_mode: reference      # reference (days since dataset.reference_date, 0 if null) | doy | zero
 reference_date: ${oc.select:dataset.reference_date,null}
 ltae_rows: 131072         # pixel-date rows per L-TAE call (memory bound only)
+grad_checkpoint: 1        # fine-tuning: samples recomputed together in backward instead of keeping activations (0: off)

@@ -1,24 +1,15 @@
-"""Per-date decoder (PANGAEA multi-temporal protocol).
+"""Per-date decoder (PANGAEA multi-temporal protocol): every valid date is encoded alone, the per-date maps
+[B, T, C, h, w] are aggregated over T per pyramid level, and the result feeds UperNet (segmentation) or a
+linear / MLP head on the pooled embedding (classification).
 
-Each date is encoded alone: the B x T frames become N <= B*T single-frame inputs that keep their
-own slot, so the encoder's full mask only finds that frame's group. Invalid frames (slot -1:
-padding or dropped) are not encoded. Per-date maps are scattered back to [B, T, C, h, w],
-aggregated over T per pyramid level, then fed to the UperNet head (segmentation) or to a linear /
-MLP head on the pooled embedding (classification).
-
-Aggregators (all respect the valid-frame mask):
-- 'ltae': one LTAE2d per level (independent weights, output channels = level channels). Date
-  encoding: 'normal' (sinusoidal code, T=1000, of days since the dataset's `reference_date`),
-  'doy' (same code of the day of year) or None.
-- 'linear': one nn.Linear(n_frames, 1) shared by all levels; invalid frames are zeroed and shorter
-  sequences are zero-padded to n_frames.
-- 'mean': mean over valid frames.
-"""
+Aggregators (all ignore invalid frames): 'ltae' (one LTAE2d per level; date code 'normal' = days since the
+dataset's `reference_date`, 'doy' or None), 'linear' (nn.Linear(n_frames, 1), PANGAEA) and 'mean'."""
 
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 
 from seamm.constants import DAYS_PER_YEAR, SENSORS
 from seamm.decoders.neck import Feature2Pyramid
@@ -187,11 +178,14 @@ class PerDateDecoder(EncoderDecoder):
             self.head = make_cls_head(head, dims[0], num_classes, cls_hidden, cls_n_hidden, cls_dropout)
 
     def _encode(self, sub_x: dict) -> list:
+        """Encode the single-date inputs in chunks of `encode_chunk`; when the encoder is trained, each
+        chunk is recomputed in backward instead of keeping its activations (B x T dates per step)."""
         out = "features" if self.dense else "pooled"
         parts = [sub_x] if not self.encode_chunk else list(_chunks(sub_x, self.encode_chunk))
+        recompute = self.finetune and torch.is_grad_enabled() and len(parts) > 1
         res = []
         for p in parts:
-            r = self.encode(p, out=out)
+            r = checkpoint(self.encode, p, out, use_reentrant=False) if recompute else self.encode(p, out=out)
             res.append(list(r) if self.dense else [r[0][..., None, None]])
         return [torch.cat(level, 0) for level in zip(*res)] if len(res) > 1 else res[0]
 

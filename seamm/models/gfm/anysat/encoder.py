@@ -13,6 +13,7 @@ import torch
 from seamm.constants import DAYS_PER_YEAR
 from seamm.models.gfm.anysat.modules import AnyCore
 from seamm.models.gfm.base import GFMEncoder, load_matching
+from seamm.utils.misc import recompute
 
 log = logging.getLogger(__name__)
 
@@ -46,14 +47,17 @@ class AnySatEncoder(GFMEncoder):
     over sensors, plus the fused final map), pyramid (like layers with the first map replaced by the
     full-resolution sub-patch map) or dense (AnySat's own 2D dense map, one level).
     date_mode: reference (days since reference_date, 0 if null), doy (day of year) or zero.
-    ltae_rows: maximum pixel-date rows per L-TAE call (bounds memory, the result does not change)."""
+    ltae_rows: maximum pixel-date rows per L-TAE call (bounds memory, the result does not change).
+    grad_checkpoint: when the encoder is trained, samples are encoded in groups of this many and each group is
+    recomputed in backward instead of keeping its activations (0: off; the result does not change)."""
 
     native_temporal = True
 
     def __init__(self, input_bands: dict, input_size: int | None = None, weights: str | None = None,
                  patch_size: int = 40, feature_mode: str = "layers", output_layers=(1, 3, 5),
                  date_mode: str = "reference", reference_date: str | None = None, ltae_rows: int | None = 131072,
-                 embed_dim: int = 768, depth: int = 6, num_heads: int = 12, ltae_heads: int = 16, ltae_d_k: int = 8):
+                 embed_dim: int = 768, depth: int = 6, num_heads: int = 12, ltae_heads: int = 16, ltae_d_k: int = 8,
+                 grad_checkpoint: int = 1):
         super().__init__(input_bands, input_size, weights)
         for s, bands in self.input_bands.items():
             if s not in SENSOR_MODALITY:
@@ -70,6 +74,7 @@ class AnySatEncoder(GFMEncoder):
         self.patch_size, self.scale = int(patch_size), int(patch_size) // 10
         self.feature_mode, self.date_mode = feature_mode, date_mode
         self.ltae_rows = ltae_rows
+        self.grad_checkpoint = int(grad_checkpoint or 0)
         self.reference_days = None
         if reference_date:
             self.reference_days = int((np.datetime64(str(reference_date), "D") - np.datetime64("1970-01-01", "D")).astype(int))
@@ -132,8 +137,7 @@ class AnySatEncoder(GFMEncoder):
             keep_sub = None
             if features and self.feature_mode != "layers":
                 keep_sub = "s2" if "s2" in frames else next(iter(frames))
-            r = self.model(frames, dates, self.scale, layers=self.output_layers if features else (),
-                           subpatch_modality=keep_sub, max_rows=self.ltae_rows)
+            r = self._encode_group(frames, dates, self.output_layers if features else (), keep_sub)
             h = next(iter(frames.values())).shape[-1]
             res = self._maps(r, h // self.scale) if features else [r["cls"]]
             if out is None:
@@ -142,6 +146,18 @@ class AnySatEncoder(GFMEncoder):
             for o, t in zip(out, res):
                 o[sel] = t
         return out
+
+    def _encode_group(self, frames: dict, dates: dict, layers, keep_sub) -> dict:
+        kw = dict(layers=layers, subpatch_modality=keep_sub, max_rows=self.ltae_rows)
+        n = next(iter(frames.values())).shape[0]
+        k = self.grad_checkpoint
+        if not (k and torch.is_grad_enabled() and any(p.requires_grad for p in self.model.parameters())):
+            return self.model(frames, dates, self.scale, **kw)
+        parts = [recompute(self.model, {m: f[i:i + k] for m, f in frames.items()},
+                           {m: d[i:i + k] for m, d in dates.items()}, self.scale, **kw) for i in range(0, n, k)]
+        return {"cls": torch.cat([p["cls"] for p in parts]), "patches": torch.cat([p["patches"] for p in parts]),
+                "layers": [torch.cat(ls) for ls in zip(*[p["layers"] for p in parts])],
+                "subpatches": None if parts[0]["subpatches"] is None else torch.cat([p["subpatches"] for p in parts])}
 
     def _maps(self, r: dict, g: int) -> list:
         if self.feature_mode == "dense":

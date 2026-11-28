@@ -19,6 +19,7 @@ from torch import Tensor, nn
 from seamm.models.gfm.base import GFMEncoder, load_matching
 from seamm.models.gfm.maestro.layers import Patchify, encode_dates, posemb_sincos_2d, reshape_encoding
 from seamm.models.gfm.maestro.vit import Transformer
+from seamm.utils.misc import recompute
 
 log = logging.getLogger(__name__)
 
@@ -86,11 +87,12 @@ class MAESTRO(GFMEncoder):
                  mlp_ratio: int = 4, crop_size: int = 16, patch_size: int = 2, grid_pos_enc: int = 256,
                  date_dim: int = 8, num_dates: dict | None = None, norm_fac: dict | None = None,
                  output_layers=(3, 6, 9, 12), neck_scales=(2, 1, 0.5, 0.25), crop_batch: int = 32,
-                 ref_date="auto", weights_key: str = "model"):
+                 ref_date="auto", weights_key: str = "model", grad_checkpoint: bool = True):
         """num_dates: dates per sensor the model is used with (longer series are thinned to it, shorter ones are
         used as they are). norm_fac: the raw values are divided by it (MAESTRO normalises only so).
         ref_date: "auto" (1 July of the year of the median date of the sample) or [year, day of year, hour].
-        crop_batch: crops encoded together (memory). weights_key: "model" or "ema_model" of the checkpoint."""
+        crop_batch: crops encoded together (memory); with grad_checkpoint, when the encoder is trained each such
+        chunk is recomputed in backward instead of keeping its activations. weights_key: "model" or "ema_model" of the checkpoint."""
         super().__init__(input_bands, input_size, weights)
         unknown = [s for s in self.input_bands if s not in SENSORS]
         if unknown:
@@ -111,6 +113,7 @@ class MAESTRO(GFMEncoder):
         self.output_dims = [embed_dim] * len(self.output_layers)
         self.width = embed_dim
         self.crop_batch = int(crop_batch)
+        self.grad_checkpoint = bool(grad_checkpoint)
         self.ref_date = ref_date if ref_date == "auto" else [float(v) for v in ref_date]
         self.weights_key = weights_key
         self._warned = set()
@@ -277,11 +280,12 @@ class MAESTRO(GFMEncoder):
             n_crops = gh * gw
             chunks = [[] for _ in levels]
             total = len(idx) * n_crops
+            again = self.grad_checkpoint and torch.is_grad_enabled() and any(p.requires_grad for p in self.parameters())
             for i in range(0, total, self.crop_batch):
                 j = min(i + self.crop_batch, total)
                 img = torch.arange(i, j, device=dev) // n_crops
-                res = self._encode_chunk({s: c[0][i:j] for s, c in crops.items()},
-                                         {s: e[img] for s, e in date_enc.items()}, levels)
+                args = ({s: c[0][i:j] for s, c in crops.items()}, {s: e[img] for s, e in date_enc.items()}, levels)
+                res = recompute(self._encode_chunk, *args) if again else self._encode_chunk(*args)
                 for acc, r in zip(chunks, res):
                     acc.append(r)
             g = self.grid
