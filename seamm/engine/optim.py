@@ -1,8 +1,8 @@
-"""Parameter groups, optimizer construction and per-iteration LR schedules.
+"""Parameter groups, optimizer construction and LR schedules.
 
 Optimizer configs are `_partial_` (e.g. torch.optim.AdamW with lr / weight_decay); `build_optimizer`
 reads lr and weight_decay from the partial and writes them per group. Schedulers are LambdaLR
-objects stepped once per optimizer step.
+objects stepped once per optimizer step, except `plateau` (stepped by the validation metric).
 """
 
 import math
@@ -10,7 +10,7 @@ from functools import partial
 
 import torch
 import torch.nn as nn
-from torch.optim.lr_scheduler import LambdaLR
+from torch.optim.lr_scheduler import LambdaLR, ReduceLROnPlateau
 
 NORM_TYPES = (nn.modules.batchnorm._NormBase, nn.LayerNorm, nn.GroupNorm, nn.LocalResponseNorm)
 NO_DECAY_KEYWORDS = ("pos_embed", "pos_emb", "position_embedding", "cls_token", "season_embed",
@@ -129,6 +129,40 @@ def constant_lr(optimizer, n_epochs: int = 0, steps_per_epoch: int = 0, warmup_e
     w = _warmup_steps(warmup_epochs, steps_per_epoch, warmup_steps)
     return LambdaLR(optimizer, partial(multistep_lambda, warmup_steps=w, milestones=[], gamma=1.0,
                                        warmup_start_factor=warmup_start_factor))
+
+
+class PlateauScheduler:
+    """ReduceLROnPlateau on the validation metric of downstream training: `step()` (called every
+    iteration) does nothing; the trainer calls `step_metric(value)` after each validation."""
+
+    needs_metric = True
+
+    def __init__(self, optimizer, mode: str = "max", factor: float = 0.2, patience: int = 2, cooldown: int = 0,
+                 min_lr: float = 0.0, threshold: float = 1e-4):
+        self.optimizer = optimizer
+        self.kwargs = dict(factor=factor, patience=patience, cooldown=cooldown, min_lr=min_lr, threshold=threshold)
+        self.set_mode(mode)
+
+    def set_mode(self, mode: str) -> None:
+        self.inner = ReduceLROnPlateau(self.optimizer, mode=mode, **self.kwargs)
+
+    def step(self) -> None:
+        pass
+
+    def step_metric(self, value: float) -> None:
+        self.inner.step(value)
+
+    def state_dict(self) -> dict:
+        return self.inner.state_dict()
+
+    def load_state_dict(self, state: dict) -> None:
+        self.inner.load_state_dict(state)
+
+
+def plateau(optimizer, n_epochs: int = 0, steps_per_epoch: int = 0, factor: float = 0.2, patience: int = 2,
+            cooldown: int = 0, min_lr: float = 0.0, threshold: float = 1e-4) -> PlateauScheduler:
+    return PlateauScheduler(optimizer, factor=factor, patience=patience, cooldown=cooldown, min_lr=min_lr,
+                            threshold=threshold)
 
 
 def build_scheduler(scheduler_factory, optimizer, n_epochs: int, steps_per_epoch: int):

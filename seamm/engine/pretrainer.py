@@ -205,10 +205,12 @@ class BaseTrainer:
     def log_train(self, epoch: int, i: int, means: dict, step_time: float, data_time: float) -> None:
         n = self.steps_per_epoch
         remaining = (self.n_epochs - epoch - 1) * n + (n - i - 1)
+        mem = (f"mem {torch.cuda.max_memory_allocated(self.device) / 2 ** 30:.1f}G  "
+               if self.device.type == "cuda" else "")
         if is_main_process():
             self.logger.info(f"epoch {epoch} [{i + 1}/{n}] step {self.global_step}  "
                              f"ETA {sec_to_hm(remaining * step_time)}  time {step_time:.3f}s data {data_time:.3f}s  "
-                             f"lr {self.lr():.3e}  " + format_scalars(means))
+                             f"{mem}lr {self.lr():.3e}  " + format_scalars(means))
         if self.wandb is not None:
             log = {f"train/{k}": v for k, v in means.items()}
             log.update({"train/lr": self.lr(), "train/step_time": step_time, "train/data_time": data_time,
@@ -314,6 +316,7 @@ class Pretrainer(BaseTrainer):
         self.init_wandb()
         self.log_info(self.start_epoch)
         val = None
+        stopped = False
         for epoch in range(self.start_epoch, self.n_epochs):
             t0 = time.time()
             self.net.method.on_epoch_start(epoch, self.n_epochs)
@@ -335,12 +338,15 @@ class Pretrainer(BaseTrainer):
             self.save(ckpt.LAST, epoch + 1)
             if is_main_process():
                 ckpt.save_encoder(self.model_state(), self.config, self.path(ckpt.ENCODER), sync=False)
-            if not last and self.should_stop_for_time(time.time() - t0):
+            stopped = not last and self.should_stop_for_time(time.time() - t0)
+            if stopped:
                 self.logger.info(f"stopping after epoch {epoch}: the next epoch would exceed the time budget; "
                                  f"resume with resume=true")
                 break
+        if not stopped and is_main_process():
+            open(self.path(ckpt.COMPLETED), "w").close()  # the launchers fine-tune only completed pretrainings
         if self.wandb is not None:
             if self.best is not None:
                 self.wandb.summary({f"best/{self.best['metric']}": self.best["value"]})
             self.wandb.finish()
-        return {"best": self.best, "val": val, "global_step": self.global_step}
+        return {"best": self.best, "val": val, "global_step": self.global_step, "stopped_early": stopped}

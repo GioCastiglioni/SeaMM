@@ -26,26 +26,19 @@ class EncoderDecoder(nn.Module):
     frozen so DDP does not wait for their gradients.
     groups: optional group names (encoder.group_names) to keep; the encoder then sees that single
     mask instead of the full one (subset probing).
+    `set_encoder_frozen` switches between both policies during training (staged fine-tuning).
     """
 
     def __init__(self, encoder: nn.Module, finetune: bool = False, groups: list[str] | None = None,
                  downstream_modules=("slot_pool",), unused_modules=("projector",)):
         super().__init__()
         self.encoder = encoder
-        self.finetune = bool(finetune)
         self.groups = list(groups) if groups else None
         self.downstream_module_names = self._find_modules(downstream_modules)
-        if not self.finetune:
-            if hasattr(encoder, "freeze"):
-                encoder.freeze(True)
-            else:
-                for name, p in encoder.named_parameters():
-                    p.requires_grad = self._under(name, self.downstream_module_names)
         unused = self._find_modules(unused_modules)
-        for name, p in encoder.named_parameters():
-            if self._under(name, unused):
-                p.requires_grad = False
-        self.encoder_has_trainable = any(p.requires_grad for p in encoder.parameters())
+        self._trainable = {name: p.requires_grad and not self._under(name, unused)
+                           for name, p in encoder.named_parameters()}
+        self.set_encoder_frozen(not finetune)
         self.group_mask = None
         if self.groups is not None:
             names = list(encoder.group_names)
@@ -55,6 +48,17 @@ class EncoderDecoder(nn.Module):
             self.group_mask = torch.zeros(1, len(names), dtype=torch.bool)
             for g in self.groups:
                 self.group_mask[0, names.index(g)] = True
+
+    def set_encoder_frozen(self, frozen: bool) -> None:
+        self.finetune = not frozen
+        if hasattr(self.encoder, "freeze"):
+            self.encoder.freeze(frozen)
+        for name, p in self.encoder.named_parameters():
+            own_rule = p.requires_grad if hasattr(self.encoder, "freeze") else (
+                not frozen or self._under(name, self.downstream_module_names))
+            p.requires_grad = own_rule and self._trainable[name]
+        self.encoder_has_trainable = any(p.requires_grad for p in self.encoder.parameters())
+        self.train(self.training)
 
     @staticmethod
     def _under(param_name: str, module_names: list[str]) -> bool:

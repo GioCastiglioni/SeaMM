@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 import time
 
 import hydra
@@ -194,6 +195,8 @@ def build_pretraining(cfg: DictConfig, device, world_size: int, exp_dir: str, lo
     optimizer = build_optimizer(instantiate(cfg.optimizer), module)
     module = wrap_ddp(module, cfg, device, world_size)
     scheduler = build_scheduler(instantiate(cfg.lr_scheduler), optimizer, int(cfg.task.trainer.n_epochs), steps)
+    if getattr(scheduler, "needs_metric", False):
+        raise ValueError("lr_scheduler=plateau is for downstream training")
     trainer = instantiate(cfg.task.trainer)(
         module=module, optimizer=optimizer, lr_scheduler=scheduler, train_loader=train_loader,
         val_loader=val_loader, exp_dir=exp_dir, device=device, steps_per_epoch=steps, config=cfg,
@@ -253,7 +256,8 @@ def build_downstream(cfg: DictConfig, device, world_size: int, exp_dir: str, log
     trainer = instantiate(cfg.task.trainer)(
         model=model, criterion=criterion, optimizer=optimizer, lr_scheduler=scheduler, train_loader=train_loader,
         evaluator=evaluator, val_loader=val_loader, test_loader=test_loader, exp_dir=exp_dir, device=device,
-        steps_per_epoch=steps, config=cfg, resume=bool(cfg.get("resume", False)), logger=logger)
+        steps_per_epoch=steps, config=cfg, resume=bool(cfg.get("resume", False)), logger=logger,
+        unfreeze_at=float(cfg.get("unfreeze_at") or 0))
     return trainer
 
 
@@ -274,15 +278,20 @@ def run(cfg: DictConfig, choices: dict | None = None) -> dict:
     return result
 
 
+EXIT_STOPPED = 3  # the run stopped at task.trainer.time_budget_hours: rerun it with resume=true
+
+
 @hydra.main(version_base=None, config_path=CONFIG_DIR, config_name="pretrain")
 def main(cfg: DictConfig) -> None:
     from hydra.core.hydra_config import HydraConfig
     choices = OmegaConf.to_container(HydraConfig.get().runtime.choices)
     try:
-        run(cfg, choices)
+        result = run(cfg, choices)
     finally:
         if torch.distributed.is_available() and torch.distributed.is_initialized():
             torch.distributed.destroy_process_group()
+    if result.get("stopped_early"):
+        sys.exit(EXIT_STOPPED)
 
 
 if __name__ == "__main__":

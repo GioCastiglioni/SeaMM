@@ -4,6 +4,8 @@ The model is a decoder from seamm.decoders (`model(x) -> logits`), possibly DDP-
 Evaluation every `eval_interval` epochs keeps the best checkpoint by `best_metric`; `fit` ends with
 a test of the best checkpoint (the last one when there is no validation) on the full test set.
 With a frozen encoder only the trainable part of the model is checkpointed (disk quota).
+Staged fine-tuning (finetune=true, unfreeze_at > 0): the encoder stays frozen for the first
+`unfreeze_at` epochs (an epoch, or a fraction of n_epochs) and is trained with the decoder afterwards.
 """
 
 import os
@@ -70,7 +72,7 @@ class DownstreamTrainer(BaseTrainer):
     def __init__(self, model, criterion, optimizer, lr_scheduler, train_loader, evaluator, val_loader=None,
                  test_loader=None, *, n_epochs: int, exp_dir: str, device, best_metric: str | None = None,
                  best_mode: str | None = None, save_frozen_encoder: bool = False,
-                 wandb_metrics: list | None = None, **kwargs):
+                 wandb_metrics: list | None = None, unfreeze_at: float = 0, **kwargs):
         super().__init__(model, optimizer, lr_scheduler, train_loader, n_epochs=n_epochs, exp_dir=exp_dir,
                          device=device, **kwargs)
         self.criterion = criterion.to(self.device) if isinstance(criterion, nn.Module) else criterion
@@ -80,11 +82,21 @@ class DownstreamTrainer(BaseTrainer):
         self.test_loader = test_loader
         self.best_metric = best_metric or DEFAULT_BEST_METRIC[self.kind]
         self.best_mode = best_mode or ("min" if self.best_metric == "loss" else "max")
-        # validation / test scalars sent to wandb (the loss always is); None = all. The log file and
-        # test_metrics.json keep every metric.
+        # Validation / test scalars sent to wandb (the loss always is); None = all.
         self.wandb_metrics = None if wandb_metrics is None else set(wandb_metrics) | {"loss"}
         self.frozen = not getattr(self.net, "finetune", True)
         self.save_full = save_frozen_encoder or not self.frozen
+        u = float(unfreeze_at or 0)
+        self.unfreeze_epoch = int(round(u * self.n_epochs)) if 0 < u < 1 else int(u)
+        if self.unfreeze_epoch:
+            if self.frozen:
+                raise ValueError("unfreeze_at needs finetune=true")
+            if self.world_size > 1:
+                raise NotImplementedError("staged fine-tuning (unfreeze_at > 0) is single-process only")
+        if getattr(self.lr_scheduler, "needs_metric", False):
+            if val_loader is None or not self.eval_interval:
+                raise ValueError("lr_scheduler=plateau needs a validation loader")
+            self.lr_scheduler.set_mode(self.best_mode)
         for name, loader in (("val", val_loader), ("test", test_loader)):
             if loader is not None and has_padded_sampler(loader):
                 self.logger.warning(f"the {name} loader uses a padded DistributedSampler: duplicated samples "
@@ -129,6 +141,16 @@ class DownstreamTrainer(BaseTrainer):
     def _to_wandb(self, key: str) -> bool:
         return self.wandb_metrics is None or key in self.wandb_metrics
 
+    def _set_stage(self, epoch: int) -> None:
+        if not self.unfreeze_epoch:
+            return
+        frozen = epoch < self.unfreeze_epoch
+        if frozen == self.net.finetune:
+            self.net.set_encoder_frozen(frozen)
+            if is_main_process():
+                state = f"frozen until epoch {self.unfreeze_epoch}" if frozen else "unfrozen"
+                self.logger.info(f"epoch {epoch}: encoder {state}")
+
     def fit(self) -> dict:
         self.maybe_resume()
         self.init_wandb()
@@ -137,6 +159,7 @@ class DownstreamTrainer(BaseTrainer):
             self.logger.info("encoder frozen: checkpoints hold the trainable modules only")
         for epoch in range(self.start_epoch, self.n_epochs):
             t0 = time.time()
+            self._set_stage(epoch)
             train_means = self.train_epoch(epoch)
             if is_main_process():
                 self.logger.info(f"epoch {epoch} done in {sec_to_hm(time.time() - t0)}: " + format_scalars(train_means))
@@ -144,6 +167,8 @@ class DownstreamTrainer(BaseTrainer):
             if self.val_loader is not None and self.eval_interval and ((epoch + 1) % self.eval_interval == 0 or last):
                 metrics = self.evaluate(self.val_loader)
                 self._log_eval("val", metrics, epoch)
+                if getattr(self.lr_scheduler, "needs_metric", False):
+                    self.lr_scheduler.step_metric(metrics[self.best_metric])
                 if self._improved(metrics.get(self.best_metric)):
                     self.best = {"metric": self.best_metric, "value": metrics[self.best_metric], "epoch": epoch + 1}
                     self.save(ckpt.BEST, epoch + 1, with_optimizer=False)
@@ -154,6 +179,8 @@ class DownstreamTrainer(BaseTrainer):
                 self.logger.info(f"stopping after epoch {epoch} (time budget); resume with resume=true")
                 return {"best": self.best, "test": None, "stopped_early": True}
         test = self.test() if self.test_loader is not None else None
+        if self.save_full and is_main_process() and os.path.exists(self.path(ckpt.LAST)):
+            os.remove(self.path(ckpt.LAST))  # the run is complete: last.pth (with the optimizer) only served to resume it
         if self.wandb is not None:
             self.wandb.finish()
         return {"best": self.best, "test": test, "stopped_early": False}
@@ -173,6 +200,8 @@ class DownstreamTrainer(BaseTrainer):
             source = "current weights"
         metrics = self.evaluate(self.test_loader)
         metrics["checkpoint"] = source
+        if self.best is not None:
+            metrics["val_best"] = self.best  # model selection uses this, not test
         self._log_eval("test", metrics)
         if is_main_process():
             save_json(self.path("test_metrics.json"), metrics)

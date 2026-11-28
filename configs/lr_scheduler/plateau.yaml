@@ -1,0 +1,9 @@
+# Downstream only: lr * factor after `patience` validations without improvement of task.trainer.best_metric,
+# then `cooldown` validations before counting again. Defaults: the OlmoEarth fine-tuning recipe.
+_target_: seamm.engine.optim.plateau
+_partial_: true
+_convert_: all
+factor: 0.2
+patience: 2
+cooldown: 10
+min_lr: 0.0

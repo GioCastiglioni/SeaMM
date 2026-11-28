@@ -15,6 +15,7 @@ from seamm.utils.distributed import barrier, is_main_process
 
 LAST = "last.pth"
 BEST = "best.pth"
+COMPLETED = "COMPLETED"  # empty file written when a pretraining reaches its last epoch
 ENCODER = "encoder.pth"
 STATE_KEYS = ("model", "method", "optimizer", "scheduler", "scaler", "epoch", "global_step", "best",
               "wandb_id", "config")

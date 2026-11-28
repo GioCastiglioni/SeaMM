@@ -32,6 +32,7 @@ test: true                # score best.pth on the test split at the end
 
 pretrained: null          # encoder.pth from pretraining (or a checkpoint for vit_ltae_*); null = random init
 finetune: false           # false: frozen encoder (probing); true: the encoder is trained too
+unfreeze_at: 0            # finetune=true: encoder frozen for the first epochs (an epoch or a fraction of n_epochs)
 
 exp_name: null            # null: <timestamp>_<decoder>_<model>_<dataset>
 exp_dir: null
