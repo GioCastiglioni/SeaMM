@@ -3,8 +3,9 @@
 SeaMM pretrains encoders for satellite image time series by treating each **season as a
 modality**. Per-acquisition stems (AlexNet, ResNet or a small ViT) feed a fusion transformer over
 the four season slots (summer, autumn, winter, spring). A CoMM-style objective (alignment plus a
-regularizer: CR, Mix or ReMM) is applied to the embeddings of season subsets. Sensors (S1, S2) can
-be the modalities instead (`model.group_axis=sensor`).
+regularizer: CR, Mix or ReMM) is applied to the embeddings of subsets of modalities: seasons
+(`model.group_axis=season`), sensors (`sensor`) or every season of every sensor (`season_sensor`). Inputs
+with fewer dates or sensors only leave units empty: masks without data are left out of the loss.
 
 The repository also evaluates frozen reference foundation models (CROMA, TerraMind, DOFA, AnySat,
 MAESTRO) with the same downstream protocol.
@@ -173,10 +174,16 @@ sbatch -J pre_remm --comment="ReMM alexnet+vit_s on SSL4EO, 100 epochs" scripts/
 # Downstream
 sbatch -J pastis_remm --comment="PASTIS UperNet probe of <run>" scripts/finetune.sbatch \
     dataset=pastis pretrained=results/<run>/encoder.pth
-# In-distribution CoMM (method=cr) pretraining + downstream (So2Sat, BEN-v2, PASTIS, CropTypeMapping South Sudan)
+# In-distribution CoMM (method=cr) pretraining + downstream (So2Sat, BEN-v2, PASTIS, CropTypeMapping South Sudan):
+# every (season, sensor) is a modality, masks = each one alone + the full set (SETUP=variants: other modality choices)
 sbatch --comment="SeaMM in-distribution CoMM, seed 0" scripts/run_insitu.sh
 # Reference foundation models, downstream only (one model per job)
 MODELS=croma_base sbatch --comment="CROMA-B downstream on GEO-Bench-2" scripts/run_gfm.sh
+# Variant: the sensors as the modalities (each holds its four seasons), on the same season composites
+SETUP=variants DATASETS="pastis_sensor croptype_ss_sensor" sbatch --comment="sensor-modality ablation" scripts/run_insitu.sh
+# Several runs sharing the job's GPU (PARALLEL runs at a time; ask for more CPUs and memory)
+MODELS=anysat DATASETS="so2sat benv2 croptype_ss" PARALLEL=3 sbatch --cpus-per-task=36 --mem=240G \
+    --comment="AnySat downstream, three datasets on one GPU" scripts/run_gfm.sh
 # Downloads (CPU only)
 sbatch --comment="GEO-Bench-2 PASTIS and BEN-v2" scripts/download_debug.sbatch pastis benv2
 sbatch --comment="reference model weights" scripts/download_weights.sbatch croma_base dofa_base

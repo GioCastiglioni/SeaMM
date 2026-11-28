@@ -24,7 +24,7 @@ GROUP_AXES = ("season", "sensor", "season_sensor")
 POOLS = ("cls", "mean")
 SLOT_POOLS = ("mean", "attn")
 STEM_SHARINGS = ("shared", "per_season")
-OUT_MODES = ("pooled", "features", "tokens", "pooled+tokens")
+OUT_MODES = ("pooled", "pooled+valid", "features", "tokens", "pooled+tokens")
 PYRAMID_SOURCES = ("fusion", "hybrid")
 GROUP_AGGS = ("concat", "mean")
 CONCAT_STREAM = "concat"
@@ -148,6 +148,8 @@ class SeasonalMM(nn.Module):
                 unit_group = unit
                 self.group_names = [f"{SEASON_ABBR[t]}_{s}" for t in range(N_SLOTS) for s in self.sensors]
         self.n_groups = len(self.group_names)
+        self.prune_absent_units = True  # leave units without data in the whole batch out of the sequences
+        self.reports_validity = True  # forward(out='pooled+valid') gives the per-mask data validity
         self._unit_group = unit_group  # stays on CPU: masks are indexed on the host
         self.register_buffer("group_units", torch.stack(
             [(unit_group == g).nonzero().squeeze(1) for g in range(self.n_groups)]), persistent=False)
@@ -397,18 +399,30 @@ class SeasonalMM(nn.Module):
 
     def _fuse(self, enc: dict, masks: torch.Tensor, capture: int | None = None, return_layers=None):
         """Run the fusion transformer for every mask; masks keeping the same number of units share
-        one call. Returns pooled [K, B, D] and, for mask index `capture`, its full output."""
+        one call. Units without data anywhere in the batch are left out of the sequences (they would
+        only be padding; the result is the same), and a mask without data in the batch is skipped.
+        Returns pooled [K, B, D], the mask validity [K, B] (the sample has data in at least one of the
+        mask's units; pooled rows of invalid samples are placeholders) and, for mask index `capture`,
+        its full output."""
         tokens, present = enc["tokens"], enc["present"]
         B, U, L, D = tokens.shape
         device = tokens.device
         flat = tokens.reshape(B, U * L, D)
         keep = masks[:, self._unit_group]  # [K, U]
-        n_keep = keep.sum(1)
-        pooled, captured = [None] * masks.shape[0], None
+        if self.prune_absent_units:
+            keep = keep & present.any(0).cpu()[None]
+        K = masks.shape[0]
+        units_k = [keep[k].nonzero().squeeze(1) for k in range(K)]
+        by_size = {}
+        for k, u in enumerate(units_k):
+            if u.numel():
+                by_size.setdefault(u.numel(), []).append(k)
+        pooled, captured = [None] * K, None
+        valid = torch.zeros(K, B, dtype=torch.bool, device=device)
         ar = torch.arange(L)
-        for nu in sorted(set(n_keep.tolist())):
-            ks = (n_keep == nu).nonzero().squeeze(1).tolist()
-            units = torch.stack([keep[k].nonzero().squeeze(1) for k in ks])  # [nk, nu]
+        for nu in sorted(by_size):
+            ks = by_size[nu]
+            units = torch.stack([units_k[k] for k in ks])  # [nk, nu]
             tok_idx = (units[..., None] * L + ar).reshape(len(ks), nu * L).to(device)
             units = units.to(device)
             seq = flat[:, tok_idx].transpose(0, 1).reshape(len(ks) * B, nu * L, D)
@@ -417,11 +431,16 @@ class SeasonalMM(nn.Module):
             z = self.fusion.pool(out, kpm, self.pool)
             for i, k in enumerate(ks):
                 pooled[k] = z[i * B:(i + 1) * B]
+                valid[k] = present[:, units[i]].any(1)
             if capture in ks:
                 sl = slice(ks.index(capture) * B, (ks.index(capture) + 1) * B)
                 captured = {"out": out[sl], "layers": [f[sl] for f in feats], "pooled": z[sl],
                             "tok_idx": tok_idx[ks.index(capture)], "units": units[ks.index(capture)]}
-        return torch.stack(pooled), captured
+        ref = next((z for z in pooled if z is not None), None)
+        if ref is None:
+            raise ValueError("no mask has data in this batch")
+        pooled = [z if z is not None else torch.zeros_like(ref) for z in pooled]
+        return torch.stack(pooled), captured, valid
 
     def _unit_maps(self, seq_out: torch.Tensor, cap: dict, enc: dict):
         """Fused sequence [B, 1 + N, D] of one mask -> [B, U, L, D] (zero outside kept, present
@@ -496,6 +515,7 @@ class SeasonalMM(nn.Module):
 
     def forward(self, x: dict, masks=None, out: str = "pooled"):
         """`out="tokens"` also returns `token_valid` [B, G, L_g] and the mask's `pooled` [B, D].
+        `out="pooled+valid"` returns (pooled [K, B, D], validity [K, B]).
         `out="pooled+tokens"` runs the masks once and returns the tokens dict of the full mask (or
         of masks[0] if the full mask is absent) with `pooled` [K, B, D] and its `mask_index`.
         """
@@ -504,11 +524,14 @@ class SeasonalMM(nn.Module):
         masks = self._as_masks(masks)
         if out == "pooled":
             return self._fuse(self.encode(x), masks)[0]
+        if out == "pooled+valid":
+            pooled, _, valid = self._fuse(self.encode(x), masks)
+            return pooled, valid
         if out == "pooled+tokens":
             full = masks.all(1).nonzero()
             capture = int(full[0]) if full.numel() else 0
             enc = self.encode(x)
-            pooled, cap = self._fuse(enc, masks, capture=capture)
+            pooled, cap, _ = self._fuse(enc, masks, capture=capture)
             return {**self._tokens_dict(cap, enc), "pooled": pooled, "mask_index": capture}
         mask = masks[:1]
         if out == "tokens":
@@ -516,15 +539,19 @@ class SeasonalMM(nn.Module):
             return self._tokens_dict(self._fuse(enc, mask, capture=0)[1], enc)
         hybrid = self.pyramid_source == "hybrid"
         enc = self.encode(x, keep_levels=hybrid)
-        _, cap = self._fuse(enc, mask, capture=0, return_layers=None if hybrid else self.pyramid_layers)
+        _, cap, _ = self._fuse(enc, mask, capture=0, return_layers=None if hybrid else self.pyramid_layers)
         if not hybrid:
             return [self._token_map(f, cap, enc) for f in cap["layers"]]
         device = enc["level_present"].device
-        kept_slots = torch.zeros(N_SLOTS, dtype=torch.bool, device=device)
-        kept_slots[self.unit_slot[cap["units"]]] = True
         S = len(self.streams)
-        level_slot = torch.arange(N_SLOTS * S, device=device) // S
-        valid = enc["level_present"] & kept_slots[level_slot]
+        if self.units_per_slot == S:  # tokens: stem level slot * S + stream is unit slot * S + sensor
+            kept = torch.zeros(N_SLOTS * S, dtype=torch.bool, device=device)
+            kept[cap["units"]] = True
+        else:  # one unit per slot: keep every stream of the kept slots
+            kept_slots = torch.zeros(N_SLOTS, dtype=torch.bool, device=device)
+            kept_slots[self.unit_slot[cap["units"]]] = True
+            kept = kept_slots[torch.arange(N_SLOTS * S, device=device) // S]
+        valid = enc["level_present"] & kept
         return ([self._aggregate_levels(lv, valid) for lv in enc["levels"]]
                 + [self._token_map(cap["out"], cap, enc)])
 

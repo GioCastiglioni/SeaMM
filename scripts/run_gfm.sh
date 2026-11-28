@@ -20,6 +20,8 @@
 # Environment: MODELS ("croma_base terramind_base dofa_base anysat maestro_flairhub"), DATASETS
 # ("so2sat benv2 pastis croptype_ss"), SEED (0), RUN_ROOT (results/gfm), USE_WANDB (true), WANDB_PROJECT (SeaMM-GB2),
 # DOWN_EPOCHS (80), SMOKE (unset; 1 = a few steps per stage, no wandb, output under results/gfm_smoke).
+# PARALLEL (1): how many runs share the job's GPU at once, each with its own log under RUN_ROOT/logs and
+# (cpus-per-task / PARALLEL - 1) loader workers; request more CPUs and memory accordingly.
 #   MODELS=croma_base sbatch --comment="GFM downstream: CROMA-B on So2Sat, BEN-v2, PASTIS" scripts/run_gfm.sh
 #   SMOKE=1 sbatch --qos=debug --time=01:00:00 --comment="GFM downstream smoke" scripts/run_gfm.sh
 
@@ -34,6 +36,13 @@ SEED=${SEED:-0}
 USE_WANDB=${USE_WANDB:-true}
 WANDB_PROJECT=${WANDB_PROJECT:-SeaMM-GB2}
 RUN_ROOT=${RUN_ROOT:-$SEAMM_OUTPUT/gfm}
+PARALLEL=${PARALLEL:-1}
+if [ "$PARALLEL" -gt 1 ]; then
+    WORKERS=$(( ${SLURM_CPUS_PER_TASK:-16} / PARALLEL - 1 ))
+    [ "$WORKERS" -lt 2 ] && WORKERS=2
+else
+    WORKERS=12
+fi
 EXTRA=()
 if [ -n "${SMOKE:-}" ]; then
     USE_WANDB=false
@@ -44,7 +53,7 @@ fi
 
 DOWN_OPT=(
 seed=$SEED
-num_workers=12
+num_workers=$WORKERS
 batch_size=8
 val_batch_size=8
 optimizer.lr=1e-4
@@ -66,6 +75,21 @@ TASK_so2sat=(dataset=gb2_so2sat task=classification decoder=cls_linear criterion
 TASK_benv2=(dataset=gb2_benv2 task=multilabel decoder=cls_linear criterion=bce)
 TASK_pastis=(task=segmentation criterion=cross_entropy)
 TASK_croptype_ss=(task=segmentation criterion=cross_entropy)
+
+# launch <log name> <command...>: in the foreground, or in the background when PARALLEL > 1 (at most
+# PARALLEL at a time, output to RUN_ROOT/logs/<log name>.log).
+launch() {
+    local log=$1
+    shift
+    if [ "$PARALLEL" -le 1 ]; then
+        "$@"
+        return
+    fi
+    while [ "$(jobs -rp | wc -l)" -ge "$PARALLEL" ]; do wait -n; done
+    mkdir -p "$RUN_ROOT/logs"
+    echo "######## started $log in the background ($(date +%T)): $RUN_ROOT/logs/$log.log"
+    "$@" > "$RUN_ROOT/logs/$log.log" 2>&1 &
+}
 
 recipe() {  # sets ARGS for <model> <dataset>
     local model=$1 name=$2 single=false
@@ -108,15 +132,22 @@ recipe() {  # sets ARGS for <model> <dataset>
     esac
 }
 
+run_one() {  # run_one <model> <dataset> <exp_dir> <overrides...>
+    local model=$1 name=$2 exp=$3
+    shift 3
+    python -m seamm.run --config-name=train model="$model" "$@" "${DOWN_OPT[@]}" \
+        finetune=false exp_dir="$exp" $(wandb_args "$name" "$model") "${EXTRA[@]}" \
+        || echo "$model on $name failed"
+}
+
 for model in $MODELS; do
     for name in $DATASETS; do
         recipe "$model" "$name" || continue
         task_var="TASK_${name}[@]"
         exp="$RUN_ROOT/${name}_${model}_seed${SEED}/downstream"
         echo; echo "######## $model on $name ($(date +%T))"
-        python -m seamm.run --config-name=train model="$model" "${!task_var}" "${ARGS[@]}" "${DOWN_OPT[@]}" \
-            finetune=false exp_dir="$exp" $(wandb_args "$name" "$model") "${EXTRA[@]}" \
-            || echo "$model on $name failed"
+        launch "${name}_${model}_seed${SEED}" run_one "$model" "$name" "$exp" "${!task_var}" "${ARGS[@]}"
     done
 done
+wait
 date

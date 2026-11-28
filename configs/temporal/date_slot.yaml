@@ -1,0 +1,7 @@
+# Every frame in the season of its own date (nearest meteorological centre, hemisphere from the latitude),
+# for single-date datasets that have dates (BEN-v2). Datasets without dates use temporal=fixed_slot.
+ops:
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null

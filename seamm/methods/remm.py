@@ -12,6 +12,7 @@ from seamm.methods.base import PretrainMethod, StepContext
 from seamm.methods.masks import MaskSampler
 from seamm.methods.remm_loss import RegularizedAlignmentLoss
 from seamm.methods.views import SeasonalViews, undo_flips_rot
+from seamm.utils.distributed import all_reduce_sum, is_dist
 
 DENSE_DEFAULTS = {"weight": 0.0, "size": 7, "max_tokens": 256, "hidden_dim": 512, "out_dim": 128,
                   "sampling_ratio": 2}
@@ -119,16 +120,25 @@ class ReMMMethod(PretrainMethod):
         masks, proto = self.masks(model.n_groups, ctx, group_names=group_names)
         masks = masks.to(next(iter(x["frames"].values())).device)
 
-        z1 = model(v1, masks, out="pooled")
-        z2 = model(v2, masks, out="pooled")
-        p1 = [model.project(z1[k]) for k in range(masks.shape[0])]
-        p2 = [model.project(z2[k]) for k in range(masks.shape[0])]
+        if getattr(model, "reports_validity", False):
+            z1, ok1 = model(v1, masks, out="pooled+valid")
+            z2, ok2 = model(v2, masks, out="pooled+valid")
+        else:  # every (mask, sample) counts as having data
+            z1, z2 = model(v1, masks, out="pooled"), model(v2, masks, out="pooled")
+            ok1 = ok2 = torch.ones(z1.shape[:2], dtype=torch.bool, device=z1.device)
+        counts = torch.stack([ok1.sum(1), ok2.sum(1)])  # samples with data per (view, mask)
+        if is_dist():
+            counts = all_reduce_sum(counts)
+        counts = counts.tolist()
+        p1, ok1 = self._project(model, z1, ok1, counts[0])
+        p2, ok2 = self._project(model, z2, ok2, counts[1])
         out = self.loss(aug1_embed=p1, aug2_embed=p2, prototype=proto,
-                        weights=self.masks.weights_for(masks))
+                        weights=self.masks.weights_for(masks), valid1=ok1, valid2=ok2)
 
         loss = out["loss"]
         logs = {"loss_global": loss.detach(), "loss_align": out["loss_align"].detach(),
-                "loss_reg": out["loss_reg"].detach()}
+                "loss_reg": out["loss_reg"].detach(),
+                "masks/valid_frac": torch.stack([torch.stack(ok1), torch.stack(ok2)]).float().mean()}
         for key in ("loss_reg_ns", "loss_reg_sigreg"):
             if key in out:
                 logs[key] = out[key]
@@ -141,6 +151,37 @@ class ReMMMethod(PretrainMethod):
             logs["loss_dense"] = dense["loss"].detach()
             logs["dense/valid_frac"] = dense["valid_frac"]
         return {"loss": loss, **logs}
+
+    @staticmethod
+    def _project(model, z: torch.Tensor, valid: torch.Tensor, global_counts: list) -> tuple[list, list]:
+        """Project each mask's valid rows only, so placeholders never enter the projector's BatchNorm.
+
+        Masks with fewer than two valid samples in the global batch are dropped (BatchNorm needs two);
+        the decision uses global counts, so every rank makes the same synchronised BatchNorm calls.
+        Without synchronisation a rank also needs two local rows. Returns per mask [B, P] (zeros
+        outside the valid rows) and the validity actually used."""
+        head = getattr(model, "projector", None)
+        synced = is_dist() and z.is_cuda and head is not None and any(isinstance(m, nn.SyncBatchNorm) for m in head.modules())
+        out, kept = [], []
+        for k in range(z.shape[0]):
+            v = valid[k]
+            n_local = int(v.sum())
+            if model.training:
+                use = global_counts[k] >= 2 and (synced or n_local >= 2)
+            else:
+                use = n_local >= 1
+            if use:
+                rows = v.nonzero().squeeze(1)
+                q = model.project(z[k][rows])
+                out.append(q.new_zeros(z.shape[1], q.shape[1]).index_copy(0, rows, q))
+                kept.append(v)
+            else:
+                out.append(None)
+                kept.append(torch.zeros_like(v))
+        ref = next((q for q in out if q is not None), None)
+        if ref is None:
+            raise ValueError("no mask has two samples with data in this batch")
+        return [q if q is not None else torch.zeros_like(ref) for q in out], kept
 
     def _dense(self, model, v1, v2, g1, g2, full_mask, ctx) -> dict:
         if self.dense_proj is None:
