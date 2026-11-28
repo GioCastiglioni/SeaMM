@@ -27,7 +27,7 @@ def default_group_names(n_groups: int) -> list[str]:
 
 
 def display_name(group: str) -> str:
-    """Season groups are shown by their abbreviation (V, O, I, P); others by their own name."""
+    """Season groups are shown by their abbreviation (S, A, W, P); others by their own name."""
     return SEASON_ABBR[SEASONS.index(group)] if group in SEASONS else str(group)
 
 
@@ -40,7 +40,7 @@ class MaskSampler:
       sampled  - singletons + `n_extra` random intermediate subsets + full set; drawn from
                  (ctx.seed, ctx.train, ctx.step) only, so every rank gets the same masks.
       explicit - `explicit`: list of subsets, each a list of group names, season abbreviations,
-                 indices, or a "V+I" string. The full set is appended when missing.
+                 indices, or an "S+W" string. The full set is appended when missing.
     The full set is always present (last for the generated strategies) and is the prototype.
 
     weights: "uniform" (plain mean over masks, as ReMM), "per_size" (every subset size present

@@ -1,8 +1,8 @@
 """Names and physical constants shared by every module."""
 
-# Season slots, in the order of the notation (V, O, I, P) = (verano, otono, invierno, primavera).
+# Season slots and their initials: S(ummer), A(utumn), W(inter), sP(ring).
 SEASONS = ("summer", "autumn", "winter", "spring")
-SEASON_ABBR = ("V", "O", "I", "P")
+SEASON_ABBR = ("S", "A", "W", "P")
 N_SLOTS = len(SEASONS)
 
 # Sensor keys used in every sample, batch and config.

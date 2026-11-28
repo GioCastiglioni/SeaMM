@@ -1,4 +1,4 @@
-# One composite per season, the input layout of pretraining (T = 4 per sensor, slot order V, O, I, P).
+# One composite per season, the input layout of pretraining (T = 4 per sensor, slot order S, A, W, P).
 # Every frame goes to the season of its own date (hemisphere-aware). S2: per-pixel geometric median
 # over the bands (Roberts, Mueller & McIntyre 2017, IEEE TGRS; modified Weiszfeld as in their hdstats
 # code and Open Data Cube: start at the mean, eps 1e-4 in reflectance, <= 1000 iterations); unit_scale

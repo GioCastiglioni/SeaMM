@@ -6,4 +6,4 @@ channels: 512
 finetune: false
 pool_scales: [1, 2, 3, 6]
 dropout: 0.0
-groups: null  # e.g. [V] to probe a subset of encoder.group_names
+groups: null  # e.g. [S] to probe a subset of encoder.group_names

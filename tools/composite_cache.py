@@ -1,7 +1,7 @@
 """Precompute the season composites of a series dataset once; its `<name>_cached` config reads them
 (seamm.data.datasets.composites.SeasonComposites).
 
-Writes, per split, to <dest>/: <split>_<sensor>.npy float32 [N, C, 4, H, W] (slot order V, O, I, P),
+Writes, per split, to <dest>/: <split>_<sensor>.npy float32 [N, C, 4, H, W] (slot order S, A, W, P),
 <split>_slot_<sensor>.npy int8 [N, 4] (-1 = empty season), <split>_days_<sensor>.npy int64 [N, 4] (each
 composite dated at the circular-mean day of year of its frames, in the year of their mean date, so the
 seasons are assigned again identically; a plain mean date would land mid-year for a Dec + Jan season),
@@ -166,7 +166,7 @@ def main(argv=None):
             check_split(args.dataset, split, args.dest)
     with open(os.path.join(args.dest, "meta.json"), "w") as f:
         json.dump({"dataset": args.dataset, "temporal": "configs/temporal/season_composite.yaml",
-                   "slot_order": ["V", "O", "I", "P"], "sizes": sizes}, f, indent=1)
+                   "slot_order": ["S", "A", "W", "P"], "sizes": sizes}, f, indent=1)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Season composites precomputed by tools/composite_cache.py, read in place of a raw series dataset.
 
-Cache layout per split under cache_root: <split>_<sensor>.npy float32 [N, C, 4, H, W] (slot order V, O, I, P),
+Cache layout per split under cache_root: <split>_<sensor>.npy float32 [N, C, 4, H, W] (slot order S, A, W, P),
 <split>_slot_<sensor>.npy int8 [N, 4] (-1 = empty season), <split>_days_<sensor>.npy int64 [N, 4] (epoch days
 of each composite, as the raw path dates it), <split>_target.npy, <split>_meta.npz (lat, lon).
 """
@@ -18,7 +18,7 @@ _BASE_ARGS = set(inspect.signature(SITSDataset.__init__).parameters) - {"self"}
 
 class SeasonComposites(SITSDataset):
     """One frame per non-empty season and sensor; only the season-composite protocol can use it.
-    slot_center: four ISO dates (V, O, I, P) dating the composites of caches built without day files."""
+    slot_center: four ISO dates (S, A, W, P) dating the composites of caches built without day files."""
 
     available_sensors = ("optical", "sar", "sar_desc")
     default_sensors = ("optical", "sar")
