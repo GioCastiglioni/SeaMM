@@ -1,0 +1,17 @@
+# PANGAEA's multi-temporal input: 6 dates per series, with every season of the series at least once. S2 anchors
+# the selection (SeasonCoveringSelect) and each S1 frame is the acquisition nearest to a selected S2 date, so both
+# sensors share the 6 dates. Deterministic in every split and stage.
+ops:
+  - _target_: seamm.data.preprocessing.AssignSeasons
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null
+  - _target_: seamm.data.preprocessing.SeasonCoveringSelect
+    n: 6
+    sensor: optical
+  - _target_: seamm.data.preprocessing.PairNearestDates
+    anchor: optical
+  - _target_: seamm.data.preprocessing.AssignSeasons  # slots of the paired S1 frames
+    mode: nearest
+    sar_mode: nearest
+    max_center_distance_days: null

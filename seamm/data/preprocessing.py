@@ -476,7 +476,7 @@ class _SeasonOp(Op):
 
 
 class AssignSeasons(_SeasonOp):
-    """Adds metadata[sensor]['slot'] (LongTensor[T]) from the acquisition dates (section 1.2).
+    """Adds metadata[sensor]['slot'] (LongTensor[T]) from the acquisition dates.
 
     mode: "cyclic" (4 chronological frames, one-to-one), "nearest", or "fixed" (every frame gets
     `fixed_slot`; no dates needed). sar_mode: "anchor" (slot of the nearest optical frame within
@@ -759,13 +759,45 @@ class FrameSelect(Op):
         return sample
 
 
+class SeasonCoveringSelect(Op):
+    """Keep `n` frames of `sensor` (needs AssignSeasons) with every season of the series at least once: the
+    middle frame (in time) of each season present, then the remaining frames evenly spaced (first and last
+    included) over the rest of the series. Deterministic in every split; shorter series are left as they are."""
+
+    def __init__(self, n: int = 6, sensor: str = OPTICAL):
+        self.n, self.sensor = int(n), sensor
+
+    def __call__(self, sample):
+        m = sample.get("metadata", {}).get(self.sensor)
+        if self.sensor not in sample["image"] or not isinstance(m, dict):
+            return sample
+        if "slot" not in m:
+            raise KeyError(f"SeasonCoveringSelect needs metadata[{self.sensor!r}]['slot']: run AssignSeasons first")
+        slot = m["slot"]
+        if slot.numel() <= self.n:
+            return sample
+        chosen = []
+        for k in range(N_SLOTS):
+            idx = (slot == k).nonzero().flatten()
+            if idx.numel():
+                chosen.append(int(idx[(idx.numel() - 1) // 2]))
+        chosen = chosen[:self.n]
+        rest = [t for t in range(slot.numel()) if t not in chosen]
+        r = self.n - len(chosen)
+        if r == 1:
+            chosen.append(rest[(len(rest) - 1) // 2])
+        elif r > 1:
+            chosen += [rest[int(p)] for p in np.round(np.linspace(0, len(rest) - 1, r))]
+        select_frames(sample, self.sensor, torch.tensor(sorted(chosen)))
+        return sample
+
+
 class TemporalSubsample(Op):
     """Keep `n` frames per sensor (PANGAEA-style); shorter series are left as they are.
     mode: evenly (first and last included; the middle one for n = 1) | random | first | last |
     chunk_median (MAESTRO's rule: the series, minus a leading offset and the remainder, is cut into `n`
     contiguous chunks of T // n frames and each chunk keeps the frame closest, in mean absolute difference,
-    to its pixel-wise median frame; the offset is random in [0, T % n] for the train split and centred
-    otherwise, where MAESTRO draws it at random for every split)."""
+    to its pixel-wise median frame; the offset is random in [0, T % n] for train and centred otherwise)."""
 
     MODES = ("evenly", "random", "first", "last", "chunk_median")
 
@@ -829,6 +861,7 @@ class PairNearestDates(Op):
 
 __all__ = [
     "Preprocessor", "Op", "build_meta", "select_frames", "drop_sensor", "BandFilter", "BandPadding",
+    "SeasonCoveringSelect",
     "NormalizeMeanStd", "RandomCropNoTarget", "CenterCropNoTarget", "RandomCrop", "CenterCrop", "Resize",
     "ResizeToEncoder", "AssignSeasons", "SeasonalComposite", "FrameSelect", "TemporalSubsample",
     "PairNearestDates",

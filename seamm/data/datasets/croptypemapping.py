@@ -43,9 +43,12 @@ class CropTypeMapping(SITSDataset):
     ORBIT_SENSORS = {"merge": {SAR: None}, "separate": {SAR: "asc", "sar_desc": "desc"},
                      "asc": {SAR: "asc"}, "desc": {SAR: "desc"}}
 
-    def __init__(self, country: str = "ghana", sar_orbit_mode: str = "merge", **kwargs):
+    def __init__(self, country: str = "ghana", sar_orbit_mode: str = "merge", merge_same_dates: bool = True,
+                 **kwargs):
         """sar_orbit_mode: merge (both orbits in `sar`) | separate (`sar` ascending, `sar_desc` descending)
-        | asc | desc (one orbit in `sar`)."""
+        | asc | desc (one orbit in `sar`). merge_same_dates: frames that share a date (overlapping tiles, often
+        partly empty) become one frame (see `merge_same_dates`)."""
+        self.merge_same_dates = bool(merge_same_dates)
         if sar_orbit_mode not in self.ORBIT_SENSORS:
             raise ValueError(f"sar_orbit_mode must be one of {sorted(self.ORBIT_SENSORS)}, got {sar_orbit_mode!r}")
         self.sar_orbit_mode = sar_orbit_mode
@@ -76,7 +79,7 @@ class CropTypeMapping(SITSDataset):
         image, dates = {}, {}
         if OPTICAL in self.sensors:
             days = epoch_days_array(self._meta("s2", loc)["dates"])
-            image[OPTICAL], dates[OPTICAL] = self.take_frames(np.moveaxis(arrays["s2"], -1, 0), days)
+            image[OPTICAL], dates[OPTICAL] = self.take_frames(*self._dedup(np.moveaxis(arrays["s2"], -1, 0), days))
         wanted = {s: o for s, o in self.ORBIT_SENSORS[self.sar_orbit_mode].items() if s in self.sensors}
         if wanted:
             meta = self._meta("s1", loc)
@@ -85,10 +88,13 @@ class CropTypeMapping(SITSDataset):
             for sensor, orbit in wanted.items():
                 keep = np.ones(len(days), bool) if orbit is None else orbits == orbit
                 if keep.any():  # a sample without frames of that orbit has no such sensor
-                    image[sensor], dates[sensor] = self.take_frames(s1[keep], days[keep])
+                    image[sensor], dates[sensor] = self.take_frames(*self._dedup(s1[keep], days[keep]))
         truth = np.load(self._path("truth", f"{self.country}_{loc}.npz"))["truth"]
         target = torch.from_numpy(map_labels(truth))
         return self.make_sample(image, target, self.lat, self.lon, dates)
+
+    def _dedup(self, series, days):
+        return merge_same_dates(np.asarray(series), days) if self.merge_same_dates else (series, days)
 
     def __getitem__(self, idx: int) -> dict:
         for k in range(len(self)):
@@ -98,3 +104,26 @@ class CropTypeMapping(SITSDataset):
             except zipfile.BadZipFile:
                 warnings.warn(f"{self.dataset_name}: corrupt npz for id {self.ids[j]}, using the next sample")
         raise RuntimeError(f"{self.dataset_name}: every npz file is unreadable")
+
+
+def merge_same_dates(series: np.ndarray, days: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """[T, C, H, W] frames and their dates -> one frame per date, sorted by date: the most complete frame of
+    the date (most pixels with a non-zero band), its empty pixels (zero in every band) filled from the other
+    frames of that date, most complete first."""
+    days = np.asarray(days)
+    uniq, inverse = np.unique(days, return_inverse=True)
+    if len(uniq) == len(days):
+        return series, days
+    out = np.empty((len(uniq),) + series.shape[1:], dtype=series.dtype)
+    for u in range(len(uniq)):
+        idx = np.flatnonzero(inverse == u)
+        frames = series[idx]
+        filled = (frames != 0).any(1)  # [k, H, W]
+        order = np.argsort(-filled.reshape(len(idx), -1).sum(1), kind="stable")
+        merged, have = frames[order[0]].copy(), filled[order[0]].copy()
+        for o in order[1:]:
+            add = filled[o] & ~have
+            merged[:, add] = frames[o][:, add]
+            have |= add
+        out[u] = merged
+    return out, uniq

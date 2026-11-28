@@ -15,6 +15,7 @@ support_test: true
 country: southsudan
 sensors: ["optical", "sar"]
 sar_orbit_mode: merge  # merge | separate (sar = ascending, sar_desc = descending) | asc | desc
+merge_same_dates: true  # frames sharing a date (overlapping tiles, often partly empty) become one
 max_frames: null  # cap on T: sorted random subset in train, evenly spaced in val/test
 
 ignore_index: -1
