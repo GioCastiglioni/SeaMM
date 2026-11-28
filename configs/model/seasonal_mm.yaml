@@ -17,8 +17,15 @@ stem_sharing: shared      # shared: one stem per sensor for every season | per_s
 missing_bands: zero       # zero | learned (absent bands -> learned per-band value, present ones rescaled by C/|present|)
 group_axis: season        # season (G=4) | sensor (G=2, needs tokens) | season_sensor (G=8, needs tokens)
 pool: cls                 # cls | mean
-slot_pool: mean           # mean | attn (zero-init query, trained downstream only)
-doy_encoding:             # off by default: dates nearly identify a sample (shortcut, see 2.4)
+slot_pool: mean           # mean | attn (zero-init query, trained downstream only) | ltae (an L-TAE per stem over each season's frames)
+ltae:                     # slot_pool=ltae: the LTAE2d settings of decoder/per_date_upernet
+  n_head: 16
+  d_k: 4
+  dropout: 0.2
+  T: 1000
+  reference_date: ${oc.select:dataset.reference_date,null}  # positional encoding: days since this date (0 without one)
+stem_checkpoint: 0        # > 0: with grad on, stems (and the L-TAE) run in chunks of this many frames, recomputed in backward
+doy_encoding:             # off by default: dates nearly identify a sample (shortcut)
   enabled: false
   n_harmonics: 4
   hemisphere_aware: true

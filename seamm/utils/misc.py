@@ -214,6 +214,32 @@ def make_grad_scaler(device: torch.device, dtype: torch.dtype | None):
     return None
 
 
+def recompute(fn, *args, modules=(), **kwargs):
+    """Non-reentrant activation checkpointing of `fn(*args, **kwargs)`. BatchNorm layers of `modules` run
+    the recomputation in backward with momentum 0, so their running statistics are updated once per step."""
+    from torch.utils.checkpoint import checkpoint
+
+    bns = [m for mod in modules for m in mod.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+    if not bns:
+        return checkpoint(fn, *args, use_reentrant=False, **kwargs)
+    calls = [0]
+
+    def run(*a, **kw):
+        calls[0] += 1
+        if calls[0] == 1:
+            return fn(*a, **kw)
+        saved = [m.momentum for m in bns]
+        for m in bns:
+            m.momentum = 0.0
+        try:
+            return fn(*a, **kw)
+        finally:
+            for m, mo in zip(bns, saved):
+                m.momentum = mo
+
+    return checkpoint(run, *args, use_reentrant=False, **kwargs)
+
+
 def trainable_params(module: nn.Module) -> list:
     return [p for p in module.parameters() if p.requires_grad]
 

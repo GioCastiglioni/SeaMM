@@ -2,27 +2,33 @@
 
 Token grids are kept per *unit*: one per slot (`sensor_fusion` sum/concat) or per slot x sensor
 (`tokens`), unit `u = slot * S_u + sensor_index`. Groups (what masks act on) are sets of units.
-Stems run once per call over every valid frame of a sensor; each mask then gathers its units'
-tokens, and masks that keep the same number of units share one batched transformer call.
+Stems run once per call over every valid frame of a sensor; the frames of each (sample, season) are
+then pooled into one unit: a mean of their tokens, an attention pool, or (`slot_pool="ltae"`) an L-TAE
+per stem over the time series of the season. Each mask gathers its units' tokens, and masks that keep
+the same number of units share one batched transformer call.
 """
 
-import contextlib
 import logging
 
+import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from omegaconf import DictConfig, ListConfig, OmegaConf
+from torch.utils.checkpoint import checkpoint
 
 from seamm.constants import N_SLOTS, SEASON_ABBR, SENSORS
 from seamm.models.embeddings import DOYEncoding, GeoEncoding, LearnedEmbedding, SinCosPosition2D
 from seamm.models.fusion import AttentionSlotPool, Block, FusionTransformer, init_vit_
 from seamm.models.heads import Projector
+from seamm.models.ltae import LTAE2d
 from seamm.models.stems import MISSING_BANDS, build_stem
+from seamm.utils.misc import recompute
 
 SENSOR_FUSIONS = ("sum", "block", "tokens", "concat")
 GROUP_AXES = ("season", "sensor", "season_sensor")
 POOLS = ("cls", "mean")
-SLOT_POOLS = ("mean", "attn")
+SLOT_POOLS = ("mean", "attn", "ltae")
 STEM_SHARINGS = ("shared", "per_season")
 OUT_MODES = ("pooled", "pooled+valid", "features", "tokens", "pooled+tokens")
 PYRAMID_SOURCES = ("fusion", "hybrid")
@@ -55,7 +61,8 @@ class SeasonalMM(nn.Module):
                  slot_pool: str = "mean", doy_encoding: dict | None = None,
                  geo_encoding: bool | dict = False, projector: dict | None = None,
                  pyramid: dict | None = None, input_size: int = 224,
-                 missing_bands: str = "zero", stem_sharing: str = "shared", sensor_block: dict | None = None):
+                 missing_bands: str = "zero", stem_sharing: str = "shared", sensor_block: dict | None = None,
+                 ltae: dict | None = None, stem_checkpoint: int = 0):
         super().__init__()
         input_bands, stem, fusion = _plain(input_bands), dict(_plain(stem)), dict(_plain(fusion) or {})
         doy_encoding, geo_encoding = _plain(doy_encoding), _plain(geo_encoding)
@@ -114,6 +121,25 @@ class SeasonalMM(nn.Module):
         self.geo_encoding = GeoEncoding(D, **{k: v for k, v in geo_cfg.items() if k != "enabled"}) \
             if geo_cfg.get("enabled", False) else None
         self.slot_pool = AttentionSlotPool(D) if slot_pool == "attn" else None
+        # slot_pool="ltae": one LTAE2d per stem maps the frames of each (sample, season) to one map of the
+        # stem's last level; the other levels are pooled with its attention (U-TAE). Positions: days since
+        # `reference_date` (0 without one).
+        self.season_ltae, self.ltae_reference = None, None
+        if slot_pool == "ltae":
+            if sensor_fusion == "concat" or self.doy_encoding is not None:
+                raise ValueError("slot_pool='ltae' needs one stem per sensor and no doy_encoding")
+            lt = dict(_plain(ltae) or {})
+            C, heads = self.stem_channels[-1], int(lt.get("n_head", 16))
+            if any(c % heads for c in self.stem_channels):
+                raise ValueError(f"stem channels {self.stem_channels} must be divisible by ltae.n_head={heads}")
+            self.season_ltae = nn.ModuleDict({st: LTAE2d(
+                in_channels=C, n_head=heads, d_k=int(lt.get("d_k", 4)), mlp=[C, C],
+                dropout=float(lt.get("dropout", 0.2)), d_model=C, T=int(lt.get("T", 1000)), return_att=True,
+                positional_encoding="normal") for st in self.streams})
+            ref = lt.get("reference_date")
+            if ref:
+                self.ltae_reference = int((np.datetime64(str(ref), "D") - np.datetime64("1970-01-01", "D")).astype(int))
+        self.stem_checkpoint = int(stem_checkpoint or 0)
         # sensor_fusion="block": a shallow transformer over the S x L tokens of each season (absent
         # sensors masked), then per-position attention pooling over sensors (zero-init query = mean).
         self.sensor_blocks = self.sensor_pool = None
@@ -290,6 +316,76 @@ class SeasonalMM(nn.Module):
         pooled = self.slot_pool(padded, valid)
         return tok.new_zeros(n, *tok.shape[1:]).index_copy(0, occupied, pooled), counts
 
+    def _stem_levels(self, st: str, f, b_idx, t_idx, s_idx, bm, keep_levels: bool) -> list:
+        """Stem levels of the frames (b_idx, t_idx) of stream `st` (only the last one unless keep_levels).
+        With stem_checkpoint > 0 and grad on, chunks of that many frames are recomputed in backward."""
+        def run(ib, it, ss, bmk):
+            levels = self._by_season(self.stems[st], ss, f[ib, :, it], band_mask=bmk, is_stem=True)
+            return tuple(levels) if keep_levels else (levels[-1],)
+
+        if self._frozen:
+            with torch.no_grad():
+                return list(run(b_idx, t_idx, s_idx, bm))
+        if not (self.stem_checkpoint and torch.is_grad_enabled()):
+            return list(run(b_idx, t_idx, s_idx, bm))
+        k, parts = self.stem_checkpoint, []
+        for a in range(0, b_idx.numel(), k):
+            sl = slice(a, a + k)
+            parts.append(checkpoint(run, b_idx[sl], t_idx[sl], s_idx[sl], None if bm is None else bm[sl],
+                                    use_reentrant=False))
+        return [torch.cat([p[i] for p in parts]) for i in range(len(parts[0]))]
+
+    def _ltae_units(self, si: int, st: str, levels: list, j, n: int, days, b_idx, t_idx, geo, grid,
+                    keep_levels: bool):
+        """slot_pool="ltae": the frames of each (sample, season) row j -> tokens [n, L, D], frame counts
+        [n] and, with keep_levels, the stem levels pooled with the L-TAE attention ([n, C_l, h_l, w_l])."""
+        counts = torch.bincount(j, minlength=n)
+        occupied = (counts > 0).nonzero().squeeze(1)
+        order = torch.argsort(j, stable=True)
+        starts = torch.cumsum(counts, 0) - counts
+        rank = torch.empty_like(j)
+        rank[order] = torch.arange(j.numel(), device=j.device) - starts[j[order]]
+        row = (torch.cumsum(counts > 0, 0) - 1)[j]
+        M, Fr = occupied.numel(), int(counts.max())
+        valid = torch.zeros(M, Fr, dtype=torch.bool, device=j.device).index_put(
+            (row, rank), torch.ones_like(j, dtype=torch.bool))
+        pos = torch.zeros(M, Fr, device=j.device)
+        if days is not None and self.ltae_reference is not None:
+            pos = pos.index_put((row, rank), days.to(j.device).float()[b_idx, t_idx] - self.ltae_reference)
+        last = levels[-1]
+        seq = last.new_zeros(M, Fr, *last.shape[1:]).index_put((row, rank), last).transpose(1, 2)
+        ltae, bp = self.season_ltae[st], {"time_linear": pos}
+        if self.stem_checkpoint and torch.is_grad_enabled() and not self._frozen:
+            out, att = recompute(ltae, seq, bp, ~valid, modules=(ltae,))
+        else:
+            out, att = ltae(seq, batch_positions=bp, pad_mask=~valid)
+        tok = self._by_season(self.converters[st], occupied % N_SLOTS, out).flatten(2).transpose(1, 2)
+        tok = tok + (self.pos(*grid) + self.sensor_embed.weight[si]).to(tok.dtype)
+        if geo is not None:
+            tok = tok + geo[occupied // N_SLOTS].to(tok.dtype)[:, None]
+        tokens = tok.new_zeros(n, *tok.shape[1:]).index_copy(0, occupied, tok)
+        lv = None
+        if keep_levels:
+            lv = [self._attention_pool_level(lvl, att, row, rank, valid) for lvl in levels[:-1]] + [out]
+            lv = [o.new_zeros(n, *o.shape[1:]).index_copy(0, occupied, o).to(tok.dtype) for o in lv]
+        return tokens, counts, lv
+
+    @staticmethod
+    def _attention_pool_level(level, att, row, rank, valid):
+        """U-TAE's group-wise temporal pooling: the L-TAE attention [heads, M, F, h, w], resized to the
+        level, weights the frames of each head's channel group. level [N, C, h_l, w_l] -> [M, C, h_l, w_l]."""
+        heads, M, Fr = att.shape[:3]
+        hl, wl = level.shape[-2:]
+        a = att.reshape(heads * M, Fr, *att.shape[-2:]).float()
+        if hl > a.shape[-2]:
+            a = F.interpolate(a, size=(hl, wl), mode="bilinear", align_corners=False)
+        else:
+            a = F.adaptive_avg_pool2d(a, (hl, wl))
+        a = a.view(heads, M, Fr, hl, wl) * valid[None, :, :, None, None]
+        seq = level.new_zeros(M, Fr, *level.shape[1:]).index_put((row, rank), level)
+        groups = seq.view(M, Fr, heads, -1, hl, wl).float()
+        return torch.einsum("hmfxy,mfhcxy->mhcxy", a, groups).reshape(M, -1, hl, wl)
+
     def encode(self, x: dict, keep_levels: bool = False) -> dict:
         """Stems, converters, frame codes, slot pooling, sensor fusion and season embedding.
 
@@ -310,7 +406,6 @@ class SeasonalMM(nn.Module):
         level_sizes = self._stem_module(self.streams[0]).grid_sizes(H, W)
         h, w = level_sizes[-1]
         L, D, n = h * w, self.width, B * N_SLOTS
-        stem_ctx = torch.no_grad if self._frozen else contextlib.nullcontext
 
         toks, pres, lvls = [], [], []
         for si, st in enumerate(self.streams):
@@ -336,8 +431,15 @@ class SeasonalMM(nn.Module):
                 bm = bm.to(device)
                 bm = bm[b_idx] if bm.dim() == 2 else bm[b_idx, t_idx]
             s_idx = slot[b_idx, t_idx]
-            with stem_ctx():
-                levels = self._by_season(self.stems[st], s_idx, f[b_idx, :, t_idx], band_mask=bm, is_stem=True)
+            levels = self._stem_levels(st, f, b_idx, t_idx, s_idx, bm, keep_levels)
+            if self.season_ltae is not None:
+                days = (x.get("days") or {}).get(st)
+                tok, counts, lv = self._ltae_units(si, st, levels, j, n, days, b_idx, t_idx, geo, (h, w), keep_levels)
+                toks.append(tok)
+                pres.append(counts > 0)
+                if keep_levels:
+                    lvls.append(lv)
+                continue
             tok = self._by_season(self.converters[st], s_idx, levels[-1]).flatten(2).transpose(1, 2)
             tok = tok + (self.pos(h, w) + self.sensor_embed.weight[si]).to(tok.dtype)
             if self.doy_encoding is not None:
