@@ -1,14 +1,15 @@
 # SeaMM
 
-SeaMM pretrains encoders for satellite image time series by treating each **season as a
-modality**. Per-acquisition stems (AlexNet, ResNet or a small ViT) feed a fusion transformer over
-the four season slots (summer, autumn, winter, spring). A CoMM-style objective (alignment plus a
-regularizer: CR, Mix or ReMM) is applied to the embeddings of subsets of modalities: seasons
-(`model.group_axis=season`), sensors (`sensor`) or every season of every sensor (`season_sensor`). Inputs
-with fewer dates or sensors only leave units empty: masks without data are left out of the loss.
+SeaMM pretrains encoders for satellite image time series by treating each **season as a modality**.
+Per-acquisition stems (AlexNet, ResNet or a small ViT) encode every acquisition, the acquisitions of each
+season are pooled into one feature map (an L-TAE per stem with `model.slot_pool=ltae`, or a mean), and a
+fusion transformer works over the four season slots (summer, autumn, winter, spring). A CoMM-style
+objective (alignment plus a regularizer: CR, Mix or ReMM) is applied to the embeddings of subsets of
+modalities: seasons (`model.group_axis=season`), sensors (`sensor`) or every season of every sensor
+(`season_sensor`). Masks without data in a sample are left out of the loss.
 
-The repository also evaluates frozen reference foundation models (CROMA, TerraMind, DOFA, AnySat,
-MAESTRO) with the same downstream protocol.
+The repository also evaluates reference foundation models (CROMA, TerraMind, DOFA, AnySat, MAESTRO),
+frozen and fine-tuned, with the same downstream protocol.
 
 ## Environment
 
@@ -18,14 +19,13 @@ conda activate SeaMM
 export PYTHONPATH=$PWD   # from the repository root
 ```
 
-Storage roots (`configs/paths/default.yaml`), all outside the repository by default:
+Storage roots (`configs/paths/default.yaml`):
 - datasets: `$SEAMM_DATA`, default `$HOME/workspace/datasets`;
-- pretrained weights of the reference models: `$SEAMM_WEIGHTS`, default `$HOME/workspace/models`;
-- outputs: `$SEAMM_OUTPUT`, default `results/` in the repository (not tracked).
+- reference model weights: `$SEAMM_WEIGHTS`, default `$HOME/workspace/models`;
+- outputs: `$SEAMM_OUTPUT`, default `results/`.
 
-The SLURM launchers source `scripts/env.sh`, which activates the conda env `$SEAMM_ENV` (default
-`SeaMM`) and sets `PYTHONPATH`, `SEAMM_DATA`, `SEAMM_WEIGHTS` and `SEAMM_OUTPUT`. Machine-specific
-settings go in `scripts/env.local.sh` (not tracked), which `env.sh` reads first, e.g.:
+The SLURM launchers source `scripts/env.sh`, which activates the conda env `$SEAMM_ENV` (default `SeaMM`)
+and sets these variables. Machine-specific settings go in `scripts/env.local.sh` (not tracked), e.g.:
 
 ```sh
 CONDA_ROOT=$HOME/miniconda3
@@ -36,161 +36,101 @@ SEAMM_DATA=/data/sits
 ## Layout
 
 ```
-configs/            Hydra configs
-  pretrain.yaml     pretraining entry config
-  train.yaml        downstream entry config
-  dataset/  preprocessing/  temporal/  seasons/  model/{stem,fusion}/  method/{masks,views}/
-  decoder/  task/  criterion/  optimizer/  lr_scheduler/  paths/
+configs/            Hydra configs (pretrain.yaml and train.yaml are the entry configs)
 seamm/
-  run.py            single entry point (pretraining and downstream; one process or torchrun)
-  data/             seasons, preprocessing ops, collate, datasets (SSL4EO webdataset, GEO-Bench-2, synthetic, downstream)
-  models/           SeasonalMM (stems, fusion transformer, embeddings, projector), single-sensor ViT + L-TAE, L-TAE
-  models/gfm/       frozen reference foundation models (CROMA, TerraMind, DOFA, AnySat, MAESTRO)
-  methods/          ReMMMethod (CR, CR-Cross, CR-DCL, CR-DCL-Cross, Mix, Mix-Cross, ReMM, ReMM-Cross), LeJEPA
-  decoders/         UperNet, per-date (PANGAEA) decoder, linear probes, classification heads
-  engine/           pretrainer, downstream trainer, evaluator, optimizer and schedules, checkpoints
+  run.py            entry point for pretraining and downstream (one process or torchrun)
+  data/             seasons, preprocessing ops, collate, datasets
+  models/           SeasonalMM, L-TAE, single-sensor ViT + L-TAE
+  models/gfm/       reference foundation models (CROMA, TerraMind, DOFA, AnySat, MAESTRO)
+  methods/          CR, Mix and ReMM objectives (and their -Cross / DCL variants), LeJEPA
+  decoders/         UperNet, per-date decoder, linear probes, classification heads
+  engine/           pretrainer, downstream trainer, evaluator, optimizers and schedulers, checkpoints
 scripts/            SLURM launchers and env.sh
-tools/              dataset and weight downloads, PASTIS composite cache, statistics, loader profiling, benchmarks
-environment.yml     conda environment (SeaMM)
+tools/              dataset and weight downloads, season-composite cache, dataset statistics
 ```
 
-Not tracked (`.gitignore`): `results/`, `outputs/`, `multirun/`, `wandb/`, `slurm_out/`, checkpoints
-(`*.pth`, `*.pt`), logs (`*.log`), `.cache/` and `scripts/env.local.sh`.
+An experiment directory holds `config.yaml`, `train.log` and `best.pth`, plus `last.pth` while a run can
+still be resumed. Pretraining also writes `encoder.pth` (the input of downstream runs) and `COMPLETED`;
+downstream runs write `test_metrics.json`.
 
-An experiment directory holds `config.yaml` (the resolved config), `train.log`, `last.pth` (full
-state, for resume) and `best.pth`; pretraining also writes `encoder.pth = {model, config}`, the
-input of downstream runs, and downstream runs write `test_metrics.json`. Without `exp_dir`, the
-directory is named `<timestamp>_<method>_<model>_<dataset>` (pretraining) or
-`<timestamp>_<decoder>-<temporal>_<model>_<dataset>` (downstream).
+## Data and weights
+
+Loaders never download on their own:
+- GEO-Bench-2 (PASTIS, BEN-v2, So2Sat): `tools/download_geobench2.py`;
+- CropTypeMapping South Sudan (the SustainBench / PANGAEA release): `tools/download_croptype.py`;
+- reference model weights: `tools/download_weights.py croma_base terramind_base dofa_base anysat maestro_flairhub`;
+- season composites (`dataset=<name>_cached`): `tools/composite_cache.py --dataset <name>`.
 
 ## Pretraining
 
-`batch_size` is per process (per GPU). Defaults: SSL4EO-S12 v1.1 streamed from Hugging Face (or
-`dataset.root_path` set to a local mirror), meteorological seasons assigned cyclically from the
-dates, AlexNet stems with the `vit_s` fusion, ReMM with all 15 season masks.
+`batch_size` is per GPU. The defaults stream SSL4EO-S12 v1.1 with ReMM over the 15 season masks.
 
 ```sh
-# Method presets
-python -m seamm.run --config-name=pretrain method=cr
-python -m seamm.run --config-name=pretrain method=cr_cross     # also cr_dcl, cr_dcl_cross
-python -m seamm.run --config-name=pretrain method=mix          # also mix_cross
-python -m seamm.run --config-name=pretrain method=remm         # also remm_cross
-# Masks, model and seasons
-python -m seamm.run --config-name=pretrain method=remm method/masks=comm model/stem=resnet18 \
-    model/fusion=vit_t model.fusion.depth=4 seasons=ssl4eo_reference
-# LeJEPA with temporal views on the single-sensor ViT + L-TAE
-python -m seamm.run --config-name=pretrain method=lejepa model=vit_ltae_s
-# Several GPUs
+python -m seamm.run --config-name=pretrain method=cr            # also cr_cross, cr_dcl, mix, remm, ...
+python -m seamm.run --config-name=pretrain method=remm method/masks=comm model/fusion=vit_t
 torchrun --nproc_per_node=2 -m seamm.run --config-name=pretrain method=remm batch_size=128
-# Continue a run (also after time_budget_hours stopped it)
-python -m seamm.run --config-name=pretrain method=remm exp_dir=results/<run> resume=true
+python -m seamm.run --config-name=pretrain exp_dir=results/<run> resume=true   # continue a run
 ```
-
-With `task.trainer.time_budget_hours=23`, a run stops cleanly before an epoch that would not fit
-in a 24 h job; resubmit with the same overrides plus `exp_dir=... resume=true`.
 
 ## Downstream
 
-The model overrides must match the pretraining run (bands, stem, fusion); the projector is dropped
-automatically. `temporal` chooses how the frames of a series reach the model:
+The model overrides must match the pretraining run. `temporal` sets how a series reaches the model:
 
 | `temporal` | input |
 |---|---|
-| `season_composite` | one composite per season and sensor (S2 geometric median, S1 median), the pretraining layout |
-| `season_frames` | up to `max_per_slot` real acquisitions per season |
-| `per_date` | n evenly spaced dates, with `decoder=per_date_upernet` (PANGAEA protocol) |
-| `per_date_all` | every date, S1 paired with the nearest S2 date, with `decoder=per_date_upernet` |
-| `native_all` | every date of every sensor, for models with their own temporal handling |
-| `single_date` | the middle date only |
-| `fixed_slot` | every frame in one season slot (single-date data with sensors as modalities) |
+| `pangaea6` | 6 dates with every season of the series at least once, S1 paired with the S2 dates |
+| `season_composite` | one composite per season and sensor (S2 geometric median, S1 median) |
+| `per_date` / `per_date_all` | n evenly spaced / all dates, for `decoder=per_date_upernet` |
+| `native_all` | every date of every sensor |
+| `season_frames`, `single_date`, `fixed_slot`, `date_slot` | frames per season, the middle date, a fixed / dated season slot |
 
 ```sh
-ENC=results/<pretraining run>/encoder.pth
-python -m seamm.run --config-name=train dataset=pastis temporal=season_composite decoder=upernet pretrained=$ENC
-python -m seamm.run --config-name=train dataset=pastis temporal=season_frames decoder=seg_linear pretrained=$ENC
-python -m seamm.run --config-name=train dataset=pastis temporal=per_date decoder=per_date_upernet pretrained=$ENC
-python -m seamm.run --config-name=train dataset=pastis temporal=single_date pretrained=$ENC finetune=true
-python -m seamm.run --config-name=train dataset=bigearthnet task=multilabel preprocessing=cls_default \
-    criterion=bce decoder=cls_linear temporal=single_date pretrained=$ENC
-# Probe a season subset: decoder.groups=[V,I]
+ENC=results/<run>/encoder.pth
+python -m seamm.run --config-name=train dataset=gb2_pastis temporal=pangaea6 model.slot_pool=ltae pretrained=$ENC
+python -m seamm.run --config-name=train dataset=gb2_pastis temporal=pangaea6 pretrained=$ENC \
+    finetune=true unfreeze_at=0.2 lr_scheduler=plateau   # OlmoEarth fine-tuning recipe
 ```
 
-`finetune=false` (the default) freezes the encoder and trains only the decoder or head;
-`finetune=true` also trains the encoder, with its lr scaled by `task.encoder_lr_scale`. The
-checkpoint with the best validation score (`task.trainer.best_metric`: mIoU, macro F1 or macro
-accuracy) is scored on the test split at the end of the run.
-
-Dataset configs expect their data under `paths.data_root`; loaders never download on their own:
-- GEO-Bench-2 (PASTIS, BEN-v2, So2Sat): `tools/download_geobench2.py`;
-- CropTypeMapping South Sudan (S1 + S2 series, official splits, the release used by SustainBench and
-  PANGAEA): `tools/download_croptype.py`, from the Source Cooperative mirror.
-
-Season composites can be precomputed once with `tools/composite_cache.py --dataset <name>` and read with
-`dataset=<name>_cached` (`gb2_pastis_cached`, `croptype_ss_cached`).
+`finetune=false` (default) trains only the decoder; `finetune=true` also trains the encoder, frozen for the
+first `unfreeze_at` epochs (an epoch or a fraction). The best validation checkpoint is scored on test;
+`test_metrics.json` keeps its validation score (`val_best`) for model selection.
 
 ## Reference foundation models
 
-Frozen encoders behind the same interface as SeasonalMM (`model=<name>`), so every model goes through
-the same decoders (Feature2Pyramid + UperNet, or a linear head on the model's own pooled embedding).
-Weights are downloaded once into `$SEAMM_WEIGHTS/<name>/`:
-
-```sh
-python tools/download_weights.py croma_base terramind_base dofa_base anysat maestro_flairhub --dest "$SEAMM_WEIGHTS"
-```
+`model=<name>`, behind the same interface as SeasonalMM and the same decoders:
 
 | `model` | encoder | time series |
 |---|---|---|
-| `croma_base` | CROMA joint, ViT-B (S1 + S2 of one date) | each date encoded alone, dates aggregated by an L-TAE |
-| `terramind_base` | TerraMind v1, ViT-B (S1 + S2 tokens) | each date encoded alone, dates aggregated by an L-TAE |
-| `dofa_base` | DOFA, ViT-B (wavelength-conditioned, any bands) | each date encoded alone, dates aggregated by an L-TAE |
-| `anysat` | AnySat (base) | native (per-pixel temporal attention, every date) |
-| `maestro_flairhub` | MAESTRO, FLAIR-HUB pretraining (base) | native (dates as tokens, MAESTRO's date selection) |
+| `croma_base` | CROMA joint, ViT-B | each date encoded alone, dates aggregated by an L-TAE |
+| `terramind_base` | TerraMind v1, ViT-B | each date encoded alone, dates aggregated by an L-TAE |
+| `dofa_base` | DOFA, ViT-B | each date encoded alone, dates aggregated by an L-TAE |
+| `anysat` | AnySat (base) | native |
+| `maestro_flairhub` | MAESTRO, FLAIR-HUB pretraining (base) | native |
 
-`scripts/run_gfm.sh` holds the per-model settings (temporal handling, orbits, raw or normalised
-inputs) for GEO-Bench-2 So2Sat, BEN-v2, PASTIS and CropTypeMapping South Sudan.
+## Experiments (SLURM)
 
-## CPU smoke
-
-```sh
-CUDA_VISIBLE_DEVICES="" python -m seamm.run --config-name=pretrain dataset=synthetic device=cpu batch_size=4 \
-    num_workers=0 val_num_workers=0 model.input_size=32 model/stem=vit_stem model.stem.patch_size=8 \
-    model.stem.depth=1 model/fusion=vit_t model.fusion.depth=1 method.loss.num_slices=64 task.trainer.n_epochs=1 \
-    task.trainer.steps_per_epoch=2 lr_scheduler.warmup_epochs=0 exp_dir=/tmp/$USER/seamm_smoke
-```
-
-## SLURM
-
-Submit from the repository root. Logs go to `slurm_out/` (not tracked; SLURM creates it on the first
-job, or run `mkdir -p slurm_out` on clusters whose SLURM does not). Every launcher refuses to run with
-the placeholder `--comment`, so always pass a real one. Extra arguments to `pretrain.sbatch` and
-`finetune.sbatch` are Hydra overrides.
+Submit from the repository root with a real `--comment` (the launchers refuse the placeholder). Logs go to
+`slurm_out/`. `scripts/run_insitu.sh` (SeaMM) and `scripts/run_gfm.sh` (reference models) list their options
+at the top; both run the 6-date and composite inputs (`INPUTS`), frozen probing (`PROBE_LRS`) and fine-tuning
+(`LRS`), and resume with `RESUME=1`.
 
 ```sh
-# Smoke test (debug QoS, 1 GPU, 1 h): a few ReMM steps on SSL4EO with vit_t, then synthetic probes
-sbatch --comment="SeaMM smoke before the first pretraining" scripts/smoke_debug.sbatch
-# Pretraining (2 GPUs by default; batch_size is per GPU)
-sbatch -J pre_remm --comment="ReMM alexnet+vit_s on SSL4EO, 100 epochs" scripts/pretrain.sbatch \
-    method=remm batch_size=128 task.trainer.n_epochs=100 task.trainer.time_budget_hours=23
-# Downstream
-sbatch -J pastis_remm --comment="PASTIS UperNet probe of <run>" scripts/finetune.sbatch \
-    dataset=pastis pretrained=results/<run>/encoder.pth
-# In-distribution CoMM (method=cr) pretraining + downstream (So2Sat, BEN-v2, PASTIS, CropTypeMapping South Sudan):
-# every (season, sensor) is a modality, masks = each one alone + the full set (SETUP=variants: other modality choices)
-sbatch --comment="SeaMM in-distribution CoMM, seed 0" scripts/run_insitu.sh
-# Reference foundation models, downstream only (one model per job)
-MODELS=croma_base sbatch --comment="CROMA-B downstream on GEO-Bench-2" scripts/run_gfm.sh
-# Variant: the sensors as the modalities (each holds its four seasons), on the same season composites
-SETUP=variants DATASETS="pastis_sensor croptype_ss_sensor" sbatch --comment="sensor-modality ablation" scripts/run_insitu.sh
-# Several runs sharing the job's GPU (PARALLEL runs at a time; ask for more CPUs and memory)
-MODELS=anysat DATASETS="so2sat benv2 croptype_ss" PARALLEL=3 sbatch --cpus-per-task=36 --mem=240G \
-    --comment="AnySat downstream, three datasets on one GPU" scripts/run_gfm.sh
-# Downloads (CPU only)
-sbatch --comment="GEO-Bench-2 PASTIS and BEN-v2" scripts/download_debug.sbatch pastis benv2
-sbatch --comment="reference model weights" scripts/download_weights.sbatch croma_base dofa_base
-sbatch --comment="CropTypeMapping South Sudan" scripts/download_croptype.sbatch --country southsudan
-# Season-composite cache (CPU only)
-sbatch --comment="CropTypeMapping composites" scripts/composite_cache.sbatch --dataset croptype_ss
+# SeaMM: pretraining + probing, then fine-tuning and the same architecture from scratch
+INPUTS="pangaea6 composites" PARALLEL=2 sbatch --cpus-per-task=32 --mem=240G --comment="..." scripts/run_insitu.sh
+STAGES="finetune scratch" INPUTS="pangaea6 composites" PARALLEL=6 sbatch --cpus-per-task=32 --mem=240G \
+    --comment="..." scripts/run_insitu.sh
+# Reference models: probing + fine-tuning
+MODELS=croma_base INPUTS="pangaea6 composites" PARALLEL=4 sbatch --cpus-per-task=32 --mem=240G \
+    --comment="..." scripts/run_gfm.sh
+# Downloads and composite caches (CPU)
+sbatch --comment="..." scripts/download_geobench2.sbatch pastis benv2 so2sat
+sbatch --comment="..." scripts/download_croptype.sbatch --country southsudan
+sbatch --comment="..." scripts/download_weights.sbatch croma_base terramind_base dofa_base anysat maestro_flairhub
+sbatch --comment="..." scripts/composite_cache.sbatch --dataset croptype_ss
 ```
+
+`scripts/pretrain.sbatch`, `scripts/finetune.sbatch` and `scripts/run_pretrain_remm.sh` run single
+pretraining / downstream jobs with Hydra overrides as arguments.
 
 ## License
 

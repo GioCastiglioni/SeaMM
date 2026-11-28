@@ -12,36 +12,28 @@
 #SBATCH --time=1-00:00:00
 #SBATCH --gres=gpu:1
 
-# In-distribution CoMM (method=cr) pretraining on GEO-Bench-2 and CropTypeMapping, each followed by a downstream
-# run on the frozen encoder. Datasets run in sequence.
-# SETUP=unified (default): every (season, sensor) is a modality (8 groups, S1 and S2 as separate tokens), masks =
-# each modality alone + the full set with equal weights; masks without data are left out of the loss. The same
-# pipeline for every input: so2sat (no dates: one fixed season), benv2 (the season of its date), pastis and
-# croptype_ss (season composites). Downstream: linear head on CLS (so2sat, benv2) or UperNet (pastis, croptype_ss).
-# SETUP=variants: other choices of modality (run names without the 8mod tag): so2sat / benv2 with sensors as
-# modalities in one fixed slot; pastis / croptype_ss with seasons as modalities (S1+S2 fused per season, 15
-# weighted masks); pastis_sensor / croptype_ss_sensor with sensors as modalities on the season composites.
-# MASKS (unified only, comm): the mask family of configs/method/masks; any other than comm is added to the run name.
-# Environment: SETUP, MASKS, DATASETS ("so2sat benv2 pastis croptype_ss"), SEED (0), RUN_ROOT (results/insitu), USE_WANDB (true),
-# WANDB_PROJECT (SeaMM-GB2), WARMUP (pretraining warm-up epochs, 5), STAGES ("pretrain downstream" or
-# one of them), PRE_EPOCHS (100) / DOWN_EPOCHS (80).
-# PARALLEL (1): how many runs share the job's GPU at once, each with its own log under RUN_ROOT/logs and
-# (cpus-per-task / PARALLEL - 1) loader workers; request more CPUs and memory accordingly.
-#   sbatch --comment="SeaMM in-distribution CoMM: So2Sat, BEN-v2, PASTIS, seed 0" scripts/run_insitu.sh
-# Pretraining and downstream as two jobs (the second starts when the first ends well):
-#   P=$(STAGES=pretrain sbatch --parsable --comment="..." scripts/run_insitu.sh)
-#   STAGES=downstream sbatch --dependency=afterok:$P --comment="..." scripts/run_insitu.sh
-# Smoke test (debug QoS, 2 epochs each, separate output root):
-#   PRE_EPOCHS=2 DOWN_EPOCHS=2 WARMUP=1 USE_WANDB=false RUN_ROOT=results/insitu_smoke \
-#   sbatch --qos=debug --time=01:00:00 --comment="SeaMM in-situ smoke: 2 epochs per stage" scripts/run_insitu.sh
+# In-distribution experiments on GEO-Bench-2 (So2Sat, BEN-v2, PASTIS) and CropTypeMapping South Sudan: CoMM
+# (method=cr) pretraining of SeasonalMM with every (season, sensor) as a modality, frozen probing (PANGAEA protocol),
+# fine-tuning and the same architecture trained from scratch (OlmoEarth recipe). Run directories:
+#   RUN_ROOT/<dataset>_cr_8mod[_<input>]_seed<seed>/{pretrain, downstream[_lr<lr>], finetune_lr<lr>}
+#   RUN_ROOT/<dataset>_scratch[_<input>]_seed<seed>/scratch_lr<lr>
+# Pick the lr of a sweep by val_best in test_metrics.json.
+# INPUTS for pastis and croptype_ss: pangaea6 (6 dates covering the seasons; an L-TAE per stem pools each season)
+# and/or composites (one season composite per sensor, from scripts/composite_cache.sbatch). so2sat and benv2 have one
+# date and run with pangaea6 only.
+# Environment (defaults): DATASETS ("so2sat benv2 pastis croptype_ss"), INPUTS (pangaea6), STAGES ("pretrain
+# downstream"; also finetune, scratch), PROBE_LRS (1e-4), LRS ("1e-4 5e-4 1e-3"), UNFREEZE_AT (0.2), BATCH (8),
+# PRE_EPOCHS (100), DOWN_EPOCHS (80), WARMUP (5), MASKS (comm), SEED (0), RUN_ROOT (results/insitu), USE_WANDB (true),
+# WANDB_PROJECT (SeaMM-GB2), PARALLEL (1; runs sharing the GPU, logs in RUN_ROOT/logs), JOB_HOURS (23.5),
+# RESUME (1: continue the runs a previous job stopped; completed stages are skipped).
+#   sbatch --comment="..." scripts/run_insitu.sh
+#   STAGES="finetune scratch" PARALLEL=6 sbatch --cpus-per-task=32 --mem=240G --comment="..." scripts/run_insitu.sh
 
 pwd; hostname; date
 source scripts/env.sh
 check_comment
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 
-SETUP=${SETUP:-unified}
-case $SETUP in unified|variants) ;; *) echo "unknown SETUP=$SETUP (unified | variants)"; exit 1 ;; esac
 MASKS=${MASKS:-comm}
 DATASETS=${DATASETS:-"so2sat benv2 pastis croptype_ss"}
 SEED=${SEED:-0}
@@ -50,15 +42,33 @@ USE_WANDB=${USE_WANDB:-true}
 WANDB_PROJECT=${WANDB_PROJECT:-SeaMM-GB2}
 WARMUP=${WARMUP:-5}
 STAGES=${STAGES:-"pretrain downstream"}
+LRS=${LRS:-"1e-4 5e-4 1e-3"}
+PROBE_LRS=${PROBE_LRS:-1e-4}
+UNFREEZE_AT=${UNFREEZE_AT:-0.2}
+BATCH=${BATCH:-8}
+INPUTS=${INPUTS:-${INPUT:-pangaea6}}
+for INPUT in $INPUTS; do
+    case $INPUT in pangaea6|composites) ;; *) echo "unknown input $INPUT (pangaea6 | composites)"; exit 1 ;; esac
+done
+RUN=(python -m seamm.run)
+
+# Each run gets the time left in the job as task.trainer.time_budget_hours, so it stops cleanly before the wall time.
+JOB_START=$(date +%s)
+JOB_HOURS=${JOB_HOURS:-23.5}
+budget_args() {
+    local left
+    left=$(python3 -c "print(round(${JOB_HOURS} - ($(date +%s) - ${JOB_START}) / 3600 - 0.25, 2))")
+    echo "task.trainer.time_budget_hours=$left"
+    if [ -n "${RESUME:-}" ]; then echo "resume=true"; fi
+}
 PARALLEL=${PARALLEL:-1}
 if [ "$PARALLEL" -gt 1 ]; then
     WORKERS=$(( ${SLURM_CPUS_PER_TASK:-16} / PARALLEL - 1 ))
     [ "$WORKERS" -lt 2 ] && WORKERS=2
 else
-    WORKERS=12
+    WORKERS=$(( ${SLURM_CPUS_PER_TASK:-14} - 2 ))
 fi
 
-# Same model on every dataset.
 MODEL=(
 model/stem=alexnet
 model.stem.truncate=conv5
@@ -66,7 +76,6 @@ model/fusion=vit_t
 'model.input_bands=${dataset.bands}'
 model.input_size=224
 )
-# Downstream follows the PANGAEA protocol; the best validation checkpoint (best.pth) is scored on test.
 COMMON=(
 seed=$SEED
 num_workers=$WORKERS
@@ -78,10 +87,8 @@ optimizer.weight_decay=1e-4
 lr_scheduler.warmup_epochs=$WARMUP
 task.trainer.n_epochs=${PRE_EPOCHS:-100}
 )
-DOWN_OPT=(
-batch_size=8
-val_batch_size=64
-optimizer.lr=1e-4
+DOWN_OPT=(  # PANGAEA; the lr comes from PROBE_LRS
+batch_size=$BATCH
 optimizer.weight_decay=5e-2
 lr_scheduler=multistep
 'lr_scheduler.milestones=[0.6,0.9]'
@@ -89,16 +96,20 @@ lr_scheduler.gamma=0.1
 lr_scheduler.warmup_epochs=0
 task.trainer.n_epochs=${DOWN_EPOCHS:-80}
 )
+FT_OPT=(  # OlmoEarth; the lr comes from LRS
+batch_size=$BATCH
+optimizer.weight_decay=5e-2
+lr_scheduler=plateau
+task.trainer.n_epochs=${DOWN_EPOCHS:-80}
+finetune=true
+)
 
-# wandb: one run per (run, stage), named <run>_<stage>, grouped by <run>.
-wandb_args() {  # wandb_args <run> <dataset> <modality> <stage>
+wandb_args() {  # wandb_args <run> <dataset> <modality> <stage> [<method tag>]
     echo "use_wandb=$USE_WANDB wandb_project=$WANDB_PROJECT task.trainer.wandb_name=${1}_${4}" \
-         "+task.trainer.wandb_kwargs={group:${1},job_type:${4},tags:[insitu,cr,${2},${3},${4}]}"
+         "+task.trainer.wandb_kwargs={group:${1},job_type:${4},tags:[insitu,${5:-cr},${2},${3},${4}]}"
 }
 
-# launch <log name> <command...>: in the foreground, or in the background when PARALLEL > 1 (at most
-# PARALLEL at a time, output to RUN_ROOT/logs/<log name>.log).
-launch() {
+launch() {  # launch <log name> <command...>: in the foreground, or in the background with PARALLEL > 1
     local log=$1
     shift
     if [ "$PARALLEL" -le 1 ]; then
@@ -111,88 +122,125 @@ launch() {
     "$@" > "$RUN_ROOT/logs/$log.log" 2>&1 &
 }
 
-run_dataset() {  # run_dataset <run> <dataset> <modality>
-    local run=$1 name=$2 modality=$3
-    local exp="$RUN_ROOT/$run"
-    if [[ " $STAGES " == *" pretrain "* ]]; then
-        echo; echo "######## $name: pretraining ($(date +%T))"
-        python -m seamm.run --config-name=pretrain "${MODEL[@]}" "${DATA[@]}" "${PRE[@]}" \
-            "${COMMON[@]}" "${PRE_OPT[@]}" method=cr \
-            exp_dir="$exp/pretrain" $(wandb_args "$run" "$name" "$modality" pretrain) || { echo "$name pretraining failed"; return 1; }
-    fi
-    if [[ " $STAGES " == *" downstream "* ]]; then
-        echo; echo "######## $name: downstream ($(date +%T))"
-        python -m seamm.run --config-name=train "${MODEL[@]}" "${DATA[@]}" "${DOWN[@]}" \
-            "${COMMON[@]}" "${DOWN_OPT[@]}" pretrained="$exp/pretrain/encoder.pth" finetune=false \
-            exp_dir="$exp/downstream" $(wandb_args "$run" "$name" "$modality" downstream) || { echo "$name downstream failed"; return 1; }
-    fi
+probe_stage() {  # probe_stage <lr>: downstream for PANGAEA's 1e-4, downstream_lr<lr> otherwise
+    if [ "$1" = 1e-4 ]; then echo downstream; else echo "downstream_lr$1"; fi
 }
 
-unified() {  # sets DATA, PRE and DOWN for <dataset>
+run_dataset() {  # run_dataset <run> <dataset> <modality>: pretraining, then frozen probing
+    local run=$1 name=$2 modality=$3
+    local exp="$RUN_ROOT/$run"
+    if [[ " $STAGES " == *" pretrain "* ]] && [ -f "$exp/pretrain/COMPLETED" ]; then
+        echo "$name: pretraining already done"
+    elif [[ " $STAGES " == *" pretrain "* ]]; then
+        echo; echo "######## $name: pretraining ($(date +%T))"
+        "${RUN[@]}" --config-name=pretrain "${MODEL[@]}" "${DATA[@]}" "${PRE[@]}" \
+            "${COMMON[@]}" "${PRE_OPT[@]}" method=cr \
+            exp_dir="$exp/pretrain" $(wandb_args "$run" "$name" "$modality" pretrain) $(budget_args) \
+            || { echo "$name pretraining failed or stopped (resume with RESUME=1)"; return 1; }
+    fi
+    [[ " $STAGES " == *" downstream "* ]] || return 0
+    if [ ! -f "$exp/pretrain/COMPLETED" ]; then
+        echo "$name: the pretraining of $run has not completed; no probing"
+        return 1
+    fi
+    local lr stage
+    for lr in $PROBE_LRS; do
+        stage=$(probe_stage "$lr")
+        if [ -f "$exp/$stage/test_metrics.json" ]; then
+            echo "$name: $stage already done"
+            continue
+        fi
+        echo; echo "######## $name: $stage ($(date +%T))"
+        "${RUN[@]}" --config-name=train "${MODEL[@]}" "${DATA[@]}" "${DOWN[@]}" \
+            "${COMMON[@]}" "${DOWN_OPT[@]}" optimizer.lr=$lr pretrained="$exp/pretrain/encoder.pth" finetune=false \
+            exp_dir="$exp/$stage" $(wandb_args "$run" "$name" "$modality" "$stage") $(budget_args) \
+            || echo "$name $stage failed or stopped (resume with RESUME=1)"
+    done
+}
+
+supervised() {  # supervised <run> <dataset> <finetune | scratch> <lr>; finetune reads <run>/pretrain/encoder.pth
+    local run=$1 name=$2 stage=$3 lr=$4 init tag=cr
+    if [ "$stage" = finetune ]; then
+        [ -f "$RUN_ROOT/$run/pretrain/COMPLETED" ] || { echo "$name: the pretraining of $run has not completed"; return 1; }
+        init=(pretrained="$RUN_ROOT/$run/pretrain/encoder.pth" unfreeze_at=$UNFREEZE_AT)
+    else
+        init=(pretrained=null unfreeze_at=0)
+        tag=supervised
+    fi
+    if [ -f "$RUN_ROOT/$run/${stage}_lr$lr/test_metrics.json" ]; then
+        echo "$name: $stage lr $lr already done"
+        return 0
+    fi
+    echo; echo "######## $name: $stage, lr $lr ($(date +%T))"
+    "${RUN[@]}" --config-name=train "${MODEL[@]}" "${DATA[@]}" "${DOWN[@]}" "${COMMON[@]}" "${FT_OPT[@]}" \
+        optimizer.lr=$lr "${init[@]}" exp_dir="$RUN_ROOT/$run/${stage}_lr$lr" \
+        $(wandb_args "$run" "$name" 8mod "${stage}_lr$lr" $tag) $(budget_args) \
+        || { echo "$name $stage lr $lr failed or stopped (resume with RESUME=1)"; return 1; }
+}
+
+input_tag() {  # input_tag <dataset>: _<INPUT> for the series datasets, nothing for the single-date ones
+    case $1 in so2sat|benv2) ;; *) echo "_${INPUT}" ;; esac
+}
+
+run_name() {  # run_name <dataset>: the pretraining run
+    local masks=""
+    if [ "$MASKS" != comm ]; then masks="_${MASKS}"; fi
+    echo "${1}_cr_8mod$(input_tag "$1")${masks}_seed${SEED}"
+}
+
+dataset_args() {  # sets DATA, PRE and DOWN for <dataset>; returns 1 if unknown, 2 if single-date with INPUT != pangaea6
+    local pool=mean
+    case $1 in so2sat|benv2) if [ "$INPUT" != pangaea6 ]; then return 2; fi ;; esac
     case $1 in
-    so2sat) DATA=(dataset=gb2_so2sat temporal=fixed_slot)  # no dates: every frame in one fixed season
-            DOWN=(task=classification preprocessing=cls_default decoder=cls_linear criterion=cross_entropy) ;;
+    so2sat) DATA=(dataset=gb2_so2sat temporal=fixed_slot)  # no dates: the frame goes to one fixed season
+            DOWN=(task=classification preprocessing=cls_default decoder=cls_linear criterion=cross_entropy
+                  val_batch_size=64) ;;
     benv2) DATA=(dataset=gb2_benv2 temporal=date_slot)
-           DOWN=(task=multilabel preprocessing=cls_default decoder=cls_linear criterion=bce) ;;
-    pastis|croptype_ss)  # composites from the cache of scripts/composite_cache.sbatch
-           if [ "$1" = pastis ]; then DATA=(dataset=gb2_pastis_cached); else DATA=(dataset=croptype_ss_cached); fi
-           DATA+=(temporal=season_composite)
-           DOWN=(task=segmentation preprocessing=seg_default decoder=upernet criterion=cross_entropy) ;;
+           DOWN=(task=multilabel preprocessing=cls_default decoder=cls_linear criterion=bce val_batch_size=64) ;;
+    pastis|croptype_ss)
+           if [ "$1" = pastis ]; then DATA=(dataset=gb2_pastis); else DATA=(dataset=croptype_ss); fi
+           if [ "$INPUT" = pangaea6 ]; then DATA+=(temporal=pangaea6); pool=ltae
+           else DATA=("${DATA[0]}_cached" temporal=season_composite); fi
+           DOWN=(task=segmentation preprocessing=seg_default decoder=upernet criterion=cross_entropy
+                 val_batch_size=$BATCH) ;;
     *) return 1 ;;
     esac
-    DATA+=(model.sensor_fusion=tokens model.group_axis=season_sensor)
+    DATA+=(model.sensor_fusion=tokens model.group_axis=season_sensor model.slot_pool=$pool)
     PRE=(preprocessing=pretrain_insitu method/masks=$MASKS method.views.sensor_dropout.sar=0.0)
 }
 
-for name in $DATASETS; do
-    if [ "$SETUP" = unified ]; then
-        if unified "$name"; then
-            if [ "$MASKS" = comm ]; then run="${name}_cr_8mod"; else run="${name}_cr_8mod_${MASKS}"; fi
-            launch "${run}_seed${SEED}" run_dataset "${run}_seed${SEED}" "$name" 8mod
-        else
-            echo "unknown dataset $name for SETUP=unified"
+for INPUT in $INPUTS; do
+    for name in $DATASETS; do
+        dataset_args "$name"
+        rc=$?
+        if [ $rc -eq 2 ]; then
+            echo "$name has one date: it runs with INPUTS=pangaea6 only"
+        elif [ $rc -ne 0 ]; then
+            echo "unknown dataset $name"
+        elif [[ " $STAGES " == *" pretrain "* || " $STAGES " == *" downstream "* ]]; then
+            run=$(run_name "$name")
+            launch "$run" run_dataset "$run" "$name" 8mod
         fi
-        continue
-    fi
-    case $name in
-    so2sat|benv2)
-        # Sensors are the modalities: masks {S1}, {S2}, {S1,S2}, one fixed season slot, no S1 dropout
-        # (it would empty the {S1} mask).
-        DATA=(dataset=gb2_$name temporal=fixed_slot model.sensor_fusion=tokens model.group_axis=sensor)
-        PRE=(preprocessing=pretrain_insitu method/masks=comm method.views.sensor_dropout.sar=0.0)
-        if [ "$name" = so2sat ]; then
-            DOWN=(task=classification preprocessing=cls_default decoder=cls_linear criterion=cross_entropy)
-        else
-            DOWN=(task=multilabel preprocessing=cls_default decoder=cls_linear criterion=bce)
-        fi
-        launch "${name}_cr_seed${SEED}" run_dataset "${name}_cr_seed${SEED}" "$name" sensor
-        ;;
-    pastis)
-        # Seasons are the modalities: one composite per season and sensor, all 15 season subsets.
-        # Composites come from the cache of scripts/composite_cache.sbatch (~10x faster to load).
-        DATA=(dataset=gb2_pastis_cached temporal=season_composite model.sensor_fusion=block model.group_axis=season)
-        PRE=(preprocessing=pretrain_insitu method/masks=all)
-        DOWN=(task=segmentation preprocessing=seg_default decoder=upernet criterion=cross_entropy)
-        launch "pastis_cr_seed${SEED}" run_dataset "pastis_cr_seed${SEED}" pastis season
-        ;;
-    croptype_ss)
-        DATA=(dataset=croptype_ss_cached temporal=season_composite model.sensor_fusion=block model.group_axis=season)
-        PRE=(preprocessing=pretrain_insitu method/masks=all)
-        DOWN=(task=segmentation preprocessing=seg_default decoder=upernet criterion=cross_entropy)
-        launch "croptype_ss_cr_seed${SEED}" run_dataset "croptype_ss_cr_seed${SEED}" croptype_ss season
-        ;;
-    pastis_sensor|croptype_ss_sensor)
-        # Ablation: the same season composites, but the sensors are the modalities (separate S1 / S2 tokens,
-        # each sensor group holds its four seasons), masks {S2}, {S1}, {S1,S2} with equal weights and no S1
-        # dropout, as so2sat / benv2.
-        if [ "$name" = pastis_sensor ]; then src=gb2_pastis_cached; else src=croptype_ss_cached; fi
-        DATA=(dataset=$src temporal=season_composite model.sensor_fusion=tokens model.group_axis=sensor)
-        PRE=(preprocessing=pretrain_insitu method/masks=comm method.views.sensor_dropout.sar=0.0)
-        DOWN=(task=segmentation preprocessing=seg_default decoder=upernet criterion=cross_entropy)
-        launch "${name}_cr_seed${SEED}" run_dataset "${name}_cr_seed${SEED}" "$name" sensor
-        ;;
-    *) echo "unknown dataset $name" ;;
-    esac
+    done
 done
 wait
+
+if [[ " $STAGES " == *" finetune "* || " $STAGES " == *" scratch "* ]]; then
+    for INPUT in $INPUTS; do
+        for name in $DATASETS; do
+            dataset_args "$name" || continue
+            for lr in $LRS; do
+                if [[ " $STAGES " == *" finetune "* ]]; then
+                    run=$(run_name "$name")
+                    launch "${run}_finetune_lr$lr" supervised "$run" "$name" finetune "$lr"
+                fi
+                if [[ " $STAGES " == *" scratch "* ]]; then
+                    run="${name}_scratch$(input_tag "$name")_seed${SEED}"
+                    launch "${run}_lr$lr" supervised "$run" "$name" scratch "$lr"
+                fi
+            done
+        done
+    done
+    wait
+fi
 date
