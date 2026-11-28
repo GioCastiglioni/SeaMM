@@ -1,5 +1,3 @@
-# DEPRECATED DATA: the Chile version on disk (2026-11) is outdated and must not be used until
-# the new release; the loader is kept for that release.
 # CropChile: S2 time series, 32 macro classes (seamm.data.datasets.chilecrops).
 # The static terrain layers are the optional static sensor 'dem' (add it to `sensors` to load them).
 # date_mismatch: 'drop' removes the ~34% of patches whose metadata dates do not match their frames;

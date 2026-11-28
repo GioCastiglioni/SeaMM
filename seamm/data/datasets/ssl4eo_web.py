@@ -72,7 +72,7 @@ HTTP_OPENERS = ("python", "curl")
 
 
 def _open_url(url: str, http: str = "python"):
-    """Open a shard (local path or URL); tests replace it to serve tars from memory.
+    """Open a shard (local path or URL).
     http=python: seamm.data.remote (resumes dropped connections, sends $HF_TOKEN to huggingface.co);
     http=curl: webdataset's curl pipe (anonymous; a dropped connection loses the rest of the shard)."""
     if http == "python" and url.startswith(("http://", "https://")):

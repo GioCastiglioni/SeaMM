@@ -2,7 +2,7 @@
 Source Cooperative mirror: only the tiles of the official train/val/test splits, the S1 and S2 series with
 their dates and the labels (PlanetScope is skipped). Arrays are stored compactly (S2 uint16, S1 VV/VH
 float32, labels uint8) in the layout read by seamm.data.datasets.croptypemapping. Resumable: complete tiles
-are skipped. Run it inside a job (scripts/download_croptype.sbatch).
+are skipped. Run it in a job (scripts/download_croptype.sbatch).
   python tools/download_croptype.py --dest "$SEAMM_DATA/croptypemapping" --country southsudan
 """
 

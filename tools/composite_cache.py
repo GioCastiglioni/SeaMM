@@ -1,15 +1,11 @@
-"""Precompute the season composites of a series dataset once; its `<name>_cached` config reads them
-(seamm.data.datasets.composites.SeasonComposites).
+"""Precompute the season composites of a series dataset; the <name>_cached config reads them.
 
-Writes, per split, to <dest>/: <split>_<sensor>.npy float32 [N, C, 4, H, W] (slot order S, A, W, P),
-<split>_slot_<sensor>.npy int8 [N, 4] (-1 = empty season), <split>_days_<sensor>.npy int64 [N, 4] (each
-composite dated at the circular-mean day of year of its frames, in the year of their mean date, so the
-seasons are assigned again identically; a plain mean date would land mid-year for a Dec + Jan season),
-<split>_target.npy int16 [N, H, W] and <split>_meta.npz (lat, lon). The composites are
-configs/temporal/season_composite.yaml applied to the raw values; normalisation stays a training op (the
-composites commute with the per-band affine map). Each split ends with a check that the full training
-preprocessing gives the same tensors from the cache as from the raw series. The cache goes to the
-cache_root of the <dataset>_cached config unless --dest is given. Run it in a CPU job
+Writes to <dest>/, per split: <split>_<sensor>.npy float32 [N, C, 4, H, W] (slot order S, A, W, P),
+<split>_slot_<sensor>.npy int8 [N, 4] (-1 = empty season), <split>_days_<sensor>.npy int64 [N, 4] (composite
+date: circular-mean day of year of its frames), <split>_target.npy int16 [N, H, W], <split>_meta.npz (lat, lon).
+The composites follow configs/temporal/season_composite.yaml on raw values; normalisation stays a training op.
+Each split ends with a check that the training preprocessing gives the same tensors from the cache and from
+the raw series. Default dest: cache_root of the <dataset>_cached config. Run it in a CPU job
 (scripts/composite_cache.sbatch):
   python tools/composite_cache.py --dataset croptype_ss
 """

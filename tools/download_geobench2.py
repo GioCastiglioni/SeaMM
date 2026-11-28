@@ -2,7 +2,7 @@
 
 Every file of the repo (the .tortilla parts, the README and the stats json) is fetched over one resumable,
 size-verified connection; complete files are skipped, so the command can be rerun after a failure.
-The total size is printed before anything is written. Run it inside a job (scripts/download_debug.sbatch).
+The total size is printed before anything is written. Run it inside a job (scripts/download_geobench2.sbatch).
   python tools/download_geobench2.py pastis benv2 --dest "$SEAMM_DATA/geobench2"
 """
 

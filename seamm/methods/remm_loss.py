@@ -1,25 +1,13 @@
-"""Alignment + regularizer objective of CR / Mix / ReMM.
+"""Alignment + regularizer objective of CR / Mix / ReMM. For K embeddings (masks) per view and the prototype
+(full mask) p:
 
-Cosine and mse alignments with the neg-samples family and its SIGReg composites. Notation, for K
-embeddings (masks) per view and the prototype (full mask) p:
-
-    L_align = 1/K sum_i 1/2 [ d(z1_i, z2_p) + d(z2_i, z1_p) ]       (mean over rows)
+    L_align = 1/K sum_i 1/2 [ d(z1_i, z2_p) + d(z2_i, z1_p) ]
     L_NS    = 1/K sum_i 1/2 [ R(z1_i, z2_p) + R(z2_i, z1_p) ]       (log-KDE over a candidate set)
     loss    = L_align + reg_weight * L_reg
 
-With `weights`, each 1/K sum becomes 1/K sum_i w_i (not normalised by sum w).
-Composites: L_reg = 0.5 * ((1 - rho) * SIGReg + rho * NS); `split` gives NS the first half of the
-coordinates and SIGReg the second half, `mix` gives both all coordinates. The alignment always
-uses all coordinates.
-
-Implementation notes:
-- `pairwise="matmul"` (default) computes pairwise scores with matrix products; under mse it uses
-  ||x - y||^2 = ||x||^2 + ||y||^2 - 2 x.y on rows centred by a common (detached) offset, instead of
-  materialising [N, N, D] tensors. `pairwise="broadcast"` is the direct computation.
-- Everything runs in float32 with autocast disabled.
-- SIGReg receives rows gathered from every rank and does not reduce them again
-  (seamm.methods.sigreg, inputs_gathered=True).
-"""
+With `weights`, each 1/K sum becomes 1/K sum_i w_i. Composites: L_reg = 0.5 * ((1 - rho) * SIGReg + rho * NS);
+`split` gives NS the first half of the coordinates and SIGReg the second, `mix` gives both all coordinates.
+Computed in float32 with autocast off; SIGReg receives rows already gathered from every rank."""
 
 import torch
 import torch.nn as nn
@@ -79,9 +67,9 @@ class RegularizedAlignmentLoss(nn.Module):
         self.weights = None if weights is None else [float(w) for w in _plain(weights)]
         self.stop_grad = bool(stop_grad)
         self.pairwise = pairwise
-        # sigreg_ref_rows: the Epps-Pulley statistic grows with the number of rows (2 x masks x
-        # global batch), so its pull relative to the InfoNCE term grows with them too. A fixed
-        # reference count keeps the balance rho was calibrated at (ReMM Trifeatures: 2*3*64 = 384).
+        # The Epps-Pulley statistic grows with the number of rows (2 x masks x global batch);
+        # sigreg_ref_rows fixes the row count used for scaling so the balance set by mix_rho
+        # does not depend on batch size or number of masks.
         self.sigreg = (SlicingUnivariateTest(num_slices=int(num_slices), inputs_gathered=True,
                                              ref_rows=sigreg_ref_rows)
                        if regularizer in COMPOSITE_REGS else None)

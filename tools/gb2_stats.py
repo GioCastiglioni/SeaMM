@@ -2,7 +2,7 @@
 band order the SeaMM reader returns (so the output can be pasted into configs/dataset/gb2_*.yaml).
 Also prints the class distribution of the split for classification datasets.
 
-CPU only and light: keep --n small on the login node (PASTIS samples are ~20 MB each).
+CPU only; PASTIS samples are ~20 MB each, so keep --n small.
   CUDA_VISIBLE_DEVICES="" python tools/gb2_stats.py gb2_so2sat --n 2000
 """
 

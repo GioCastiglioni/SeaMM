@@ -67,7 +67,7 @@ class GatedMlp(nn.Module):
 
 
 class Attention(nn.Module):
-    explicit_softmax = False  # True: the original's matmul + softmax instead of SDPA (used by the equivalence script)
+    explicit_softmax = False  # True: the original's matmul + softmax instead of SDPA
 
     def __init__(self, dim, num_heads=8, qkv_bias=False, proj_bias=True):
         super().__init__()

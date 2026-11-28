@@ -100,7 +100,7 @@ def _collate_sensor(batch: list[dict], sensor: str):
 
 
 def collate_sits(batch: list[dict], sensors: list[str] | None = None) -> dict:
-    """Pad T per sensor to the batch maximum (section 1.3).
+    """Pad T per sensor to the batch maximum.
 
     Adds metadata[sensor]['valid'] (BoolTensor[B, T]); padded frames are zero with slot -1, doy 0,
     epoch_days 0. band_mask stacks to [B, C] (all True when a sample has none); lat_deg / lon_deg to [B].

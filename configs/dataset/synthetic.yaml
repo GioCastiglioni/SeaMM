@@ -1,4 +1,4 @@
-# Deterministic synthetic SITS (seamm.data.datasets.synthetic) for smoke tests and debugging.
+# Deterministic synthetic SITS (seamm.data.datasets.synthetic), used by the tests.
 # The target of segmentation / classification / multilabel depends on a summer-minus-winter difference.
 _target_: seamm.data.datasets.synthetic.SyntheticSITS
 reference_date: "2020-01-01"   # origin of the per-date L-TAE time encoding (days since)

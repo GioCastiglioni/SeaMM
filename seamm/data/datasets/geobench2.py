@@ -1,24 +1,13 @@
-"""GEO-Bench-2 datasets read straight from their `.tortilla` files (seamm.data.tortilla), with the
-official GEO-Bench-2 train/validation/test splits (`tortilla:data_split`).
+"""GEO-Bench-2 datasets read from their `.tortilla` files, with the official train/validation/test splits.
+Values are returned raw, in the stored units:
 
-Each outer footer row is one sample (a nested tortilla); its items are looked up by `tortilla:id`.
-Values are returned raw, in the units stored in the files:
-
-    PASTIS  s2 HDF5 int16 [T, 10, 128, 128] (B2..B8, B8A, B11, B12); s1a / s1d HDF5 float16
-            [T, 3, 128, 128] in dB (VV, VH, VV-VH); semantic HDF5 uint8 [3, 128, 128], channel 0 is
-            the class map (0..19, 19 = void), as in PASTIS-R; per-item `dates` (YYYYMMDD) in the
-            inner footer. Both orbits become one `sar` sensor [VV, VH] with their frames merged by
-            date (the VV-VH channel is dropped).
-    BEN-v2  s1 GTiff float32 [2, 120, 120] in dB, stored as [VH, VV] although GEO-Bench-2 names them
-            [VV, VH] (channel 0 averages ~-19 dB, channel 1 ~-12.6 dB): reordered here to [VV, VH];
-            s2 GTiff uint16 [12, 120, 120] (B1..B9, B8A, B11, B12); one acquisition date
-            (`stac:time_start`, unix seconds) shared by both sensors; `labels` = class names.
-    So2Sat  s1 GTiff float32 [2, 32, 32], zero-mean values (not dB intensities), kept in stored order
-            and named [VV, VH] as GEO-Bench-2 declares (its two statistics tables disagree on the
-            names); s2 GTiff float32 [10, 32, 32] reflectance in [0, 1]. No date and no location are
-            stored: epoch_days is 0 and lat/lon are 0.0, so this dataset needs a fixed-slot season
-            assignment (the date carries no information).
-"""
+    PASTIS  s2 int16 [T, 10, 128, 128]; s1a / s1d float16 [T, 3, 128, 128] in dB (VV, VH, VV-VH); the class
+            map is channel 0 of `semantic` (0..19, 19 = void). Both orbits form one `sar` sensor [VV, VH],
+            frames merged by date.
+    BEN-v2  s1 float32 [2, 120, 120] in dB, stored as [VH, VV] and returned as [VV, VH]; s2 uint16
+            [12, 120, 120]; one date shared by both sensors.
+    So2Sat  s1 float32 [2, 32, 32] (zero-mean, not dB); s2 float32 [10, 32, 32] reflectance in [0, 1]. No date
+            or location: use a fixed-slot season assignment."""
 
 from __future__ import annotations
 

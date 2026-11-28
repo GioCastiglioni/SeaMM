@@ -4,7 +4,7 @@
   for global negatives): the statistic is computed on them as is, with no second all-reduce and no
   extra world-size factor (which would scale the term by W under DDP).
 - The characteristic-function means are computed one integration knot at a time under activation
-  checkpointing, so memory is O(N * num_slices) instead of O(N * num_slices * n_points).
+  checkpointing, so memory is O(N * num_slices) rather than O(N * num_slices * n_points).
 """
 
 import torch
@@ -74,8 +74,7 @@ class SlicingUnivariateTest(nn.Module):
         super().__init__()
         self.num_slices = num_slices
         self.inputs_gathered = inputs_gathered
-        # None: the statistic is scaled by the actual row count. An int replaces that count, so the
-        # term's magnitude no longer depends on the batch or the number of masks.
+        # None: scale by the actual row count; an int replaces that count.
         self.ref_rows = None if ref_rows is None else int(ref_rows)
         self.test = EppsPulley(t_max=t_max, n_points=n_points)
         self.register_buffer("global_step", torch.zeros((), dtype=torch.long))

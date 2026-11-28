@@ -1,28 +1,9 @@
-"""Softmax, log-softmax and cross-entropy without Softmax Collapse and Softmax Cancellation.
-
-Barron, Gnanapragasam & Tschannen, "A Fix for Softmax and Cross-Entropy" (arXiv 2610.31642):
-- Softmax Collapse: at a high-confidence margin (about 16.6 nats in fp32, 5.5 in bf16) the target /
-  max-logit gradient 1 - q rounds to 0 while the other gradients stay > 0. Here the max (log-softmax)
-  or target (cross-entropy) slot is excluded from the sum, so its gradient is exactly minus the sum
-  of the others.
-- Softmax Cancellation: the soft-target gradient q - p computed from two independently rounded
-  softmaxes does not vanish at q = p. Here it is p * expm1(log(q / p)) with log(q / p) renormalised.
-
-Implementation details:
-- The log-softmax normaliser is log1p(sum of exp of the non-max shifted logits) (Maaz, arXiv
-  2610.36427) and the hard-target loss is b + log1p(s + expm1(-b)) (paper, Eq. 7), instead of
-  softplus(logsumexp(...)): logsumexp over an all -inf row (one class, a masked row [a, -inf, ...],
-  or an overflowing shift) has a NaN backward.
-- Weighted soft targets: the gradient of -sum_k w_k p_k log q_k is -w p + q sum(w p).
-- Soft targets are normalised internally (loss and gradient scale with sum(p)), so targets that do
-  not sum to 1 keep torch's value and gradient.
-- Label smoothing with class weights and the "mean" reduction follow torch: normalised by the summed
-  weights of the valid targets. A batch whose targets are all ignored gives 0 instead of torch's NaN,
-  without a host sync.
-- An implicit `dim` follows torch's legacy rule (0 for 0-, 1- and 3-D inputs, else 1).
-- fp16 / bf16 inputs are computed in fp32 (the losses return fp32, like torch under autocast).
-Gradients do not flow into soft targets (teacher probabilities or logits are treated as constants).
-"""
+"""Softmax, log-softmax and cross-entropy without Softmax Collapse and Softmax Cancellation (Barron,
+Gnanapragasam & Tschannen, "A Fix for Softmax and Cross-Entropy", arXiv 2610.31642): the max (log-softmax)
+or target (cross-entropy) slot is left out of the normalising sum, and soft-target gradients are computed as
+p * expm1(log(q / p)). The normaliser is log1p of the remaining exponentials (Maaz, arXiv 2610.36427) and the
+hard-target loss is b + log1p(s + expm1(-b)) (Eq. 7). Weights, label smoothing, ignore_index and the "mean"
+reduction follow torch; fp16 / bf16 inputs are computed in fp32. Soft targets get no gradient."""
 
 from __future__ import annotations
 
