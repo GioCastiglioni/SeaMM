@@ -1,0 +1,25 @@
+# Downstream segmentation of images larger than the encoder input (PANGAEA): a random crop of the encoder
+# input size in training; val/test keep the full image, tiled by the evaluator (task.evaluator.tile_size).
+# Raw values (no NormalizeMeanStd), as seg_raw.
+train:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: train
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+  post_ops:
+    - _target_: seamm.data.preprocessing.RandomCrop
+
+val:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: val
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+
+test:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: test
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0

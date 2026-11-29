@@ -27,3 +27,4 @@ evaluator:
   threshold: 0.5
   precision: ${task.trainer.precision}
   max_steps: null
+  tile_size: ${oc.select:model.input_size,null}  # larger val/test images are tiled (sliding window)

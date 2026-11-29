@@ -9,8 +9,13 @@ Class means are nan-means: a class with no target and no prediction is skipped. 
 Evaluation runs the unwrapped model (no DDP collectives per batch), so ranks may hold different
 numbers of samples (ShardedEvalSampler, no duplicates); confusion matrices and losses are summed
 across ranks and multilabel scores are gathered once at the end.
+
+Segmentation images larger than `tile_size` (the encoder input) are scored with PANGAEA's sliding window:
+ceil(H / tile) x ceil(W / tile) tiles evenly spaced from border to border, logits averaged where they overlap,
+metrics at the full resolution.
 """
 
+import math
 import time
 
 import torch
@@ -184,6 +189,12 @@ def multilabel_metrics(scores: torch.Tensor, targets: torch.Tensor, threshold: f
     }
 
 
+def tile_origins(size: int, tile: int) -> list[int]:
+    if size <= tile:
+        return [0]
+    return torch.linspace(0, size - tile, math.ceil(size / tile)).round().long().tolist()
+
+
 def align_logits(logits: torch.Tensor, target: torch.Tensor, kind: str) -> torch.Tensor:
     """Resize segmentation logits to the target grid when they differ."""
     if kind == "segmentation" and logits.shape[-2:] != target.shape[-2:]:
@@ -205,7 +216,7 @@ class Evaluator:
     """
 
     def __init__(self, kind: str, num_classes: int, ignore_index: int | None = -1, threshold: float = 0.5,
-                 precision: str = "bf16", max_steps: int | None = None):
+                 precision: str = "bf16", max_steps: int | None = None, tile_size: int | None = None):
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, got {kind}")
         self.kind = kind
@@ -214,11 +225,28 @@ class Evaluator:
         self.threshold = threshold
         self.precision = precision
         self.max_steps = max_steps
+        self.tile_size = int(tile_size) if tile_size else None
 
     def _predict(self, logits: torch.Tensor) -> torch.Tensor:
         if logits.shape[1] == 1:
             return (torch.sigmoid(logits[:, 0]) > self.threshold).long()
         return logits.argmax(1)
+
+    def _forward(self, net, x: dict) -> torch.Tensor:
+        H, W = next(iter(x["frames"].values())).shape[-2:]
+        t = self.tile_size
+        if self.kind != "segmentation" or t is None or (H <= t and W <= t):
+            return net(x)
+        logits = count = None
+        for i in tile_origins(H, t):
+            for j in tile_origins(W, t):
+                tile = dict(x, frames={s: f[..., i:i + t, j:j + t].contiguous() for s, f in x["frames"].items()})
+                out = net(tile).float()
+                if logits is None:
+                    logits, count = out.new_zeros(*out.shape[:2], H, W), out.new_zeros(H, W)
+                logits[..., i:i + t, j:j + t] += out
+                count[i:i + t, j:j + t] += 1
+        return logits / count
 
     @torch.no_grad()
     def evaluate(self, model, loader, device, criterion=None, max_steps: int | None = None) -> dict:
@@ -240,7 +268,7 @@ class Evaluator:
             x = to_model_input(batch, device)
             target = prepare_target(batch["target"], self.kind)
             with autocast(device, dtype):
-                logits = net(x)
+                logits = self._forward(net, x)
             logits = align_logits(logits.float(), target, self.kind)
             bs = target.shape[0]
             if criterion is not None:

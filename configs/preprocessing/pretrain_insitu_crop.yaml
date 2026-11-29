@@ -1,0 +1,21 @@
+# pretrain_insitu for images larger than the encoder input (as seg_crop downstream): a random window of the encoder
+# input size (center in val) before the views, so pretraining sees the resolution of the downstream crops.
+train:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: train
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+  post_ops:
+    - _target_: seamm.data.preprocessing.RandomCropNoTarget
+
+val:
+  _target_: seamm.data.preprocessing.Preprocessor
+  split: val
+  ops:
+    - _target_: seamm.data.preprocessing.BandPadding
+      fill_value: 0.0
+    - _target_: seamm.data.preprocessing.NormalizeMeanStd
+  post_ops:
+    - _target_: seamm.data.preprocessing.CenterCropNoTarget
