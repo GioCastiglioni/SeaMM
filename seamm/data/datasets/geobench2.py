@@ -7,7 +7,12 @@ Values are returned raw, in the stored units:
     BEN-v2  s1 float32 [2, 120, 120] in dB, stored as [VH, VV] and returned as [VV, VH]; s2 uint16
             [12, 120, 120]; one date shared by both sensors.
     So2Sat  s1 float32 [2, 32, 32] (zero-mean, not dB); s2 float32 [10, 32, 32] reflectance in [0, 1]. No date
-            or location: use a fixed-slot season assignment."""
+            or location: use a fixed-slot season assignment.
+    CloudSEN12  s2l2a uint16 [14, 512, 512]: B1..B12 (with B8A) then AOT and WVP, which are dropped; no S1; one
+            date; location from the footprint centroid.
+    KuroSiwo  post_event float32 [2, 224, 224] linear backscatter (VV, VH), returned in dB with the pixels flagged
+            by `invalid_data` set to the image mean; the pre-event images and the DEM are not read. Mask 0 no
+            water, 1 permanent water, 2 flood, 3 no data (-> ignore_index); the date is the flood date."""
 
 from __future__ import annotations
 
@@ -177,3 +182,77 @@ class GB2So2Sat(GeoBench2Dataset):
                 image[sensor] = torch.from_numpy(read_gtiff(self.read(i, item)).astype(np.float32)).unsqueeze(1)
                 days[sensor] = [0]
         return self.make_sample(image, torch.tensor(self.targets[i]), 0.0, 0.0, days)
+
+
+def centroid_lat_lon(wkt: str) -> tuple[float, float]:
+    """(lat, lon) of a "POINT (lon lat)" WKT string."""
+    lon, lat = (float(v) for v in str(wkt).split("(", 1)[1].rstrip(") ").split())
+    return lat, lon
+
+
+class GB2SingleDateSegmentation(GeoBench2Dataset):
+    """One sensor at one date, a class map per pixel: `image_item` -> `sensor`, `target_item` -> target."""
+
+    sensor = OPTICAL
+    image_item = target_item = ""
+    image_channels = slice(None)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.days = (self.table["stac:time_start"].to_numpy(np.float64) // SECONDS_PER_DAY).astype(np.int64)
+        self.lat_lon = self.locations()
+
+    def locations(self) -> np.ndarray:
+        return self.table[["lat", "lon"]].to_numpy(np.float64)
+
+    def read_image(self, i: int) -> np.ndarray:
+        return read_gtiff(self.read(i, self.image_item))[self.image_channels].astype(np.float32)
+
+    def read_target(self, i: int) -> np.ndarray:
+        return read_gtiff(self.read(i, self.target_item)).astype(np.int64)
+
+    def __getitem__(self, i: int) -> dict:
+        image = torch.from_numpy(self.read_image(i)).unsqueeze(1)
+        target = torch.from_numpy(self.read_target(i)).reshape(image.shape[-2:])
+        lat, lon = self.lat_lon[i]
+        return self.make_sample({self.sensor: image}, target, lat, lon, {self.sensor: [self.days[i]]})
+
+
+class GB2CloudSEN12(GB2SingleDateSegmentation):
+    """CloudSEN12+ (GEO-Bench-2 `aialliance/cloudsen12`): one S2 L2A image, 4-class cloud segmentation."""
+
+    files = ("geobench_cloudsen12.tortilla",)
+    hf_name = "cloudsen12"
+    available_sensors = default_sensors = (OPTICAL,)
+    sensor, image_item, target_item = OPTICAL, "s2l2a", "target"
+    image_channels = slice(0, 12)  # B1..B12; the stored AOT and WVP layers are not reflectance bands
+
+    def locations(self) -> np.ndarray:
+        return np.asarray([centroid_lat_lon(w) for w in self.table["stac:centroid"]], dtype=np.float64)
+
+
+class GB2KuroSiwo(GB2SingleDateSegmentation):
+    """Kuro Siwo (GEO-Bench-2 `aialliance/kuro_siwo`): flood mapping from the post-event S1 image alone."""
+
+    files = ("geobench_kuro_siwo.tortilla",)
+    hf_name = "kuro_siwo"
+    available_sensors = default_sensors = (SAR,)
+    sensor, image_item, target_item = SAR, "post_event", "mask"
+    no_data = 3
+
+    def locations(self) -> np.ndarray:
+        return np.asarray([centroid_lat_lon(w) for w in self.table["stac:centroid"]], dtype=np.float64)
+
+    def read_image(self, i: int) -> np.ndarray:
+        linear = read_gtiff(self.read(i, self.image_item)).astype(np.float64)
+        valid = (read_gtiff(self.read(i, "invalid_data"))[0] > 0) & (linear > 0).all(0)
+        db = np.zeros(linear.shape, dtype=np.float32)
+        for c in range(len(linear)):
+            v = 10 * np.log10(linear[c][valid])
+            db[c] = v.mean() if v.size else 0.0
+            db[c][valid] = v
+        return db
+
+    def read_target(self, i: int) -> np.ndarray:
+        mask = super().read_target(i)
+        return np.where(mask == self.no_data, self.ignore_index, mask)

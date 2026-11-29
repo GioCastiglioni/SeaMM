@@ -1,0 +1,34 @@
+# Kuro Siwo from GEO-Bench-2 (aialliance/kuro_siwo): flood mapping from the post-event S1 image alone, in dB
+# (seamm.data.datasets.geobench2.GB2KuroSiwo), GEO-Bench-2 split 4000/1000/2000. The stored "no data" class is
+# ignored. Statistics: tools/gb2_stats.py gb2_kuro_siwo --n 4000 (the full train split). Download (never automatic):
+# python tools/download_geobench2.py kuro_siwo --dest ${paths.data_root}/geobench2
+
+_target_: seamm.data.datasets.geobench2.GB2KuroSiwo
+dataset_name: GB2KuroSiwo
+root_path: ${paths.data_root}/geobench2/kuro_siwo
+files: [geobench_kuro_siwo.tortilla]
+download_url: null
+img_size: 224
+multi_modal: false
+fold_config: null
+support_test: true
+reference_date: "2015-02-02"  # origin of the L-TAE time positional encoding: earliest date in the data
+
+sensors: ["sar"]
+max_frames: null
+
+ignore_index: -1
+num_classes: 3
+classes: [no water, permanent water, flood]
+distribution: [0.884684, 0.0304503, 0.084866]
+
+bands:
+  sar: ["VV", "VH"]
+data_mean:
+  sar: [-10.7211, -17.7793]
+data_std:
+  sar: [4.40928, 5.09781]
+data_min:
+  sar: [-65.2198, -81.5005]
+data_max:
+  sar: [34.0669, 27.2465]
