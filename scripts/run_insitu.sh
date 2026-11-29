@@ -15,8 +15,8 @@
 # In-distribution experiments on GEO-Bench-2 (So2Sat, BEN-v2, CloudSEN12, KuroSiwo, PASTIS) and CropTypeMapping South
 # Sudan: CoMM (method=cr) pretraining of SeasonalMM with every (season, sensor) as a modality, frozen probing (PANGAEA
 # protocol), fine-tuning and the same architecture trained from scratch (OlmoEarth recipe). Run directories:
-#   RUN_ROOT/<dataset>_cr_8mod[_<input>]_seed<seed>/{pretrain, downstream[_lr<lr>], finetune_lr<lr>}
-#   RUN_ROOT/<dataset>_scratch[_<input>]_seed<seed>/scratch_lr<lr>
+#   RUN_ROOT/<dataset>_cr_8mod[_<input>][_vitb]_seed<seed>/{pretrain, downstream[_lr<lr>], finetune_lr<lr>}
+#   RUN_ROOT/<dataset>_scratch[_<input>][_vitb]_seed<seed>/scratch_lr<lr>
 # Pick the lr of a sweep by val_best in test_metrics.json.
 # INPUTS for pastis and croptype_ss: pangaea6 (6 dates covering the seasons; an L-TAE per stem pools each season)
 # and/or composites (one season composite per sensor, from scripts/composite_cache.sbatch). so2sat, benv2, cloudsen12
@@ -26,7 +26,8 @@
 # STAGES ("pretrain downstream"; also finetune, scratch), PROBE_LRS (1e-4), LRS ("1e-4 5e-4 1e-3"), UNFREEZE_AT (0.2),
 # BATCH (8), PRE_EPOCHS (100), DOWN_EPOCHS (80), WARMUP (5), MASKS (comm), SEED (0), RUN_ROOT (results/insitu),
 # USE_WANDB (true), WANDB_PROJECT (SeaMM-GB2), PARALLEL (1; runs sharing the GPU, logs in RUN_ROOT/logs), JOB_HOURS
-# (23.5), RESUME (1: continue the runs a previous job stopped; completed stages are skipped).
+# (23.5), RESUME (1: continue the runs a previous job stopped; completed stages are skipped), FUSION (vit_t; vit_b:
+# ViT-B fusion transformer, run names get _vitb and pretraining uses gradient checkpointing to fit one GPU).
 #   sbatch --comment="..." scripts/run_insitu.sh
 #   STAGES="finetune scratch" PARALLEL=6 sbatch --cpus-per-task=32 --mem=240G --comment="..." scripts/run_insitu.sh
 
@@ -47,6 +48,8 @@ LRS=${LRS:-"1e-4 5e-4 1e-3"}
 PROBE_LRS=${PROBE_LRS:-1e-4}
 UNFREEZE_AT=${UNFREEZE_AT:-0.2}
 BATCH=${BATCH:-8}
+FUSION=${FUSION:-vit_t}
+case $FUSION in vit_t|vit_b) ;; *) echo "unknown fusion $FUSION (vit_t | vit_b)"; exit 1 ;; esac
 INPUTS=${INPUTS:-${INPUT:-pangaea6}}
 for INPUT in $INPUTS; do
     case $INPUT in pangaea6|composites) ;; *) echo "unknown input $INPUT (pangaea6 | composites)"; exit 1 ;; esac
@@ -73,7 +76,7 @@ fi
 MODEL=(
 model/stem=alexnet
 model.stem.truncate=conv5
-model/fusion=vit_t
+model/fusion=$FUSION
 'model.input_bands=${dataset.bands}'
 model.input_size=224
 )
@@ -88,6 +91,7 @@ optimizer.weight_decay=1e-4
 lr_scheduler.warmup_epochs=$WARMUP
 task.trainer.n_epochs=${PRE_EPOCHS:-100}
 )
+if [ "$FUSION" = vit_b ]; then PRE_OPT+=(model.fusion.grad_checkpointing=true); fi  # batch 64 on one GPU
 DOWN_OPT=(  # PANGAEA; the lr comes from PROBE_LRS
 batch_size=$BATCH
 optimizer.weight_decay=5e-2
@@ -183,10 +187,14 @@ input_tag() {  # input_tag <dataset>: _<INPUT> for the series datasets, nothing 
     case $1 in so2sat|benv2|cloudsen12|kuro_siwo) ;; *) echo "_${INPUT}" ;; esac
 }
 
+fusion_tag() {  # _vitb for the ViT-B fusion, nothing for the default ViT-T
+    if [ "$FUSION" != vit_t ]; then echo "_${FUSION/_/}"; fi
+}
+
 run_name() {  # run_name <dataset>: the pretraining run
     local masks=""
     if [ "$MASKS" != comm ]; then masks="_${MASKS}"; fi
-    echo "${1}_cr_8mod$(input_tag "$1")${masks}_seed${SEED}"
+    echo "${1}_cr_8mod$(input_tag "$1")${masks}$(fusion_tag)_seed${SEED}"
 }
 
 dataset_args() {  # sets DATA, PRE and DOWN for <dataset>; returns 1 if unknown, 2 if single-date with INPUT != pangaea6
@@ -241,7 +249,7 @@ if [[ " $STAGES " == *" finetune "* || " $STAGES " == *" scratch "* ]]; then
                     launch "${run}_finetune_lr$lr" supervised "$run" "$name" finetune "$lr"
                 fi
                 if [[ " $STAGES " == *" scratch "* ]]; then
-                    run="${name}_scratch$(input_tag "$name")_seed${SEED}"
+                    run="${name}_scratch$(input_tag "$name")$(fusion_tag)_seed${SEED}"
                     launch "${run}_lr$lr" supervised "$run" "$name" scratch "$lr"
                 fi
             done
