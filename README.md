@@ -56,7 +56,8 @@ downstream runs write `test_metrics.json`.
 ## Data and weights
 
 Loaders never download on their own:
-- GEO-Bench-2 (PASTIS, BEN-v2, So2Sat): `tools/download_geobench2.py`;
+- GEO-Bench-2 (PASTIS, BEN-v2, So2Sat, CloudSEN12, KuroSiwo): `tools/download_geobench2.py`, from the official
+  `aialliance/<name>` Hugging Face repos;
 - CropTypeMapping South Sudan (the SustainBench / PANGAEA release): `tools/download_croptype.py`;
 - reference model weights: `tools/download_weights.py croma_base terramind_base dofa_base anysat maestro_flairhub`;
 - season composites (`dataset=<name>_cached`): `tools/composite_cache.py --dataset <name>`.
@@ -95,13 +96,17 @@ python -m seamm.run --config-name=train dataset=gb2_pastis temporal=pangaea6 pre
 first `unfreeze_at` epochs (an epoch or a fraction). The best validation checkpoint is scored on test;
 `test_metrics.json` keeps its validation score (`val_best`) for model selection.
 
+Segmentation images are resized to the encoder input (`preprocessing=seg_default`), or, when they are larger
+(CloudSEN12, 512 px), cropped to it in training and scored with a sliding window at full resolution
+(`preprocessing=seg_crop`, PANGAEA's protocol; `task.evaluator.tile_size` follows `model.input_size`).
+
 ## Reference foundation models
 
 `model=<name>`, behind the same interface as SeasonalMM and the same decoders:
 
 | `model` | encoder | time series |
 |---|---|---|
-| `croma_base` | CROMA joint, ViT-B | each date encoded alone, dates aggregated by an L-TAE |
+| `croma_base` | CROMA, ViT-B (joint S1 + S2; one ViT on single-sensor data) | each date encoded alone, dates aggregated by an L-TAE |
 | `terramind_base` | TerraMind v1, ViT-B | each date encoded alone, dates aggregated by an L-TAE |
 | `dofa_base` | DOFA, ViT-B | each date encoded alone, dates aggregated by an L-TAE |
 | `anysat` | AnySat (base) | native |
@@ -123,7 +128,7 @@ STAGES="finetune scratch" INPUTS="pangaea6 composites" PARALLEL=6 sbatch --cpus-
 MODELS=croma_base INPUTS="pangaea6 composites" PARALLEL=4 sbatch --cpus-per-task=32 --mem=240G \
     --comment="..." scripts/run_gfm.sh
 # Downloads and composite caches (CPU)
-sbatch --comment="..." scripts/download_geobench2.sbatch pastis benv2 so2sat
+sbatch --comment="..." scripts/download_geobench2.sbatch pastis benv2 so2sat cloudsen12 kuro_siwo
 sbatch --comment="..." scripts/download_croptype.sbatch --country southsudan
 sbatch --comment="..." scripts/download_weights.sbatch croma_base terramind_base dofa_base anysat maestro_flairhub
 sbatch --comment="..." scripts/composite_cache.sbatch --dataset croptype_ss

@@ -12,20 +12,21 @@
 #SBATCH --time=1-00:00:00
 #SBATCH --gres=gpu:1
 
-# In-distribution experiments on GEO-Bench-2 (So2Sat, BEN-v2, PASTIS) and CropTypeMapping South Sudan: CoMM
-# (method=cr) pretraining of SeasonalMM with every (season, sensor) as a modality, frozen probing (PANGAEA protocol),
-# fine-tuning and the same architecture trained from scratch (OlmoEarth recipe). Run directories:
+# In-distribution experiments on GEO-Bench-2 (So2Sat, BEN-v2, CloudSEN12, KuroSiwo, PASTIS) and CropTypeMapping South
+# Sudan: CoMM (method=cr) pretraining of SeasonalMM with every (season, sensor) as a modality, frozen probing (PANGAEA
+# protocol), fine-tuning and the same architecture trained from scratch (OlmoEarth recipe). Run directories:
 #   RUN_ROOT/<dataset>_cr_8mod[_<input>]_seed<seed>/{pretrain, downstream[_lr<lr>], finetune_lr<lr>}
 #   RUN_ROOT/<dataset>_scratch[_<input>]_seed<seed>/scratch_lr<lr>
 # Pick the lr of a sweep by val_best in test_metrics.json.
 # INPUTS for pastis and croptype_ss: pangaea6 (6 dates covering the seasons; an L-TAE per stem pools each season)
-# and/or composites (one season composite per sensor, from scripts/composite_cache.sbatch). so2sat and benv2 have one
-# date and run with pangaea6 only.
-# Environment (defaults): DATASETS ("so2sat benv2 pastis croptype_ss"), INPUTS (pangaea6), STAGES ("pretrain
-# downstream"; also finetune, scratch), PROBE_LRS (1e-4), LRS ("1e-4 5e-4 1e-3"), UNFREEZE_AT (0.2), BATCH (8),
-# PRE_EPOCHS (100), DOWN_EPOCHS (80), WARMUP (5), MASKS (comm), SEED (0), RUN_ROOT (results/insitu), USE_WANDB (true),
-# WANDB_PROJECT (SeaMM-GB2), PARALLEL (1; runs sharing the GPU, logs in RUN_ROOT/logs), JOB_HOURS (23.5),
-# RESUME (1: continue the runs a previous job stopped; completed stages are skipped).
+# and/or composites (one season composite per sensor, from scripts/composite_cache.sbatch). so2sat, benv2, cloudsen12
+# (S2 only) and kuro_siwo (post-event S1 only) have one date and run with pangaea6 only; images larger than the encoder
+# input (CloudSEN12, 512 px) are cropped in pretraining and training and tiled at evaluation (preprocessing seg_crop).
+# Environment (defaults): DATASETS ("so2sat benv2 cloudsen12 kuro_siwo pastis croptype_ss"), INPUTS (pangaea6),
+# STAGES ("pretrain downstream"; also finetune, scratch), PROBE_LRS (1e-4), LRS ("1e-4 5e-4 1e-3"), UNFREEZE_AT (0.2),
+# BATCH (8), PRE_EPOCHS (100), DOWN_EPOCHS (80), WARMUP (5), MASKS (comm), SEED (0), RUN_ROOT (results/insitu),
+# USE_WANDB (true), WANDB_PROJECT (SeaMM-GB2), PARALLEL (1; runs sharing the GPU, logs in RUN_ROOT/logs), JOB_HOURS
+# (23.5), RESUME (1: continue the runs a previous job stopped; completed stages are skipped).
 #   sbatch --comment="..." scripts/run_insitu.sh
 #   STAGES="finetune scratch" PARALLEL=6 sbatch --cpus-per-task=32 --mem=240G --comment="..." scripts/run_insitu.sh
 
@@ -35,7 +36,7 @@ check_comment
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 
 MASKS=${MASKS:-comm}
-DATASETS=${DATASETS:-"so2sat benv2 pastis croptype_ss"}
+DATASETS=${DATASETS:-"so2sat benv2 cloudsen12 kuro_siwo pastis croptype_ss"}
 SEED=${SEED:-0}
 RUN_ROOT=${RUN_ROOT:-$SEAMM_OUTPUT/insitu}
 USE_WANDB=${USE_WANDB:-true}
@@ -179,7 +180,7 @@ supervised() {  # supervised <run> <dataset> <finetune | scratch> <lr>; finetune
 }
 
 input_tag() {  # input_tag <dataset>: _<INPUT> for the series datasets, nothing for the single-date ones
-    case $1 in so2sat|benv2) ;; *) echo "_${INPUT}" ;; esac
+    case $1 in so2sat|benv2|cloudsen12|kuro_siwo) ;; *) echo "_${INPUT}" ;; esac
 }
 
 run_name() {  # run_name <dataset>: the pretraining run
@@ -189,14 +190,19 @@ run_name() {  # run_name <dataset>: the pretraining run
 }
 
 dataset_args() {  # sets DATA, PRE and DOWN for <dataset>; returns 1 if unknown, 2 if single-date with INPUT != pangaea6
-    local pool=mean
-    case $1 in so2sat|benv2) if [ "$INPUT" != pangaea6 ]; then return 2; fi ;; esac
+    local pool=mean pre=pretrain_insitu
+    case $1 in so2sat|benv2|cloudsen12|kuro_siwo) if [ "$INPUT" != pangaea6 ]; then return 2; fi ;; esac
     case $1 in
     so2sat) DATA=(dataset=gb2_so2sat temporal=fixed_slot)  # no dates: the frame goes to one fixed season
             DOWN=(task=classification preprocessing=cls_default decoder=cls_linear criterion=cross_entropy
                   val_batch_size=64) ;;
     benv2) DATA=(dataset=gb2_benv2 temporal=date_slot)
            DOWN=(task=multilabel preprocessing=cls_default decoder=cls_linear criterion=bce val_batch_size=64) ;;
+    cloudsen12|kuro_siwo)
+           DATA=(dataset=gb2_$1 temporal=date_slot)
+           DOWN=(task=segmentation preprocessing=seg_crop decoder=upernet criterion=cross_entropy
+                 val_batch_size=$BATCH)
+           pre=pretrain_insitu_crop ;;
     pastis|croptype_ss)
            if [ "$1" = pastis ]; then DATA=(dataset=gb2_pastis); else DATA=(dataset=croptype_ss); fi
            if [ "$INPUT" = pangaea6 ]; then DATA+=(temporal=pangaea6); pool=ltae
@@ -206,7 +212,7 @@ dataset_args() {  # sets DATA, PRE and DOWN for <dataset>; returns 1 if unknown,
     *) return 1 ;;
     esac
     DATA+=(model.sensor_fusion=tokens model.group_axis=season_sensor model.slot_pool=$pool)
-    PRE=(preprocessing=pretrain_insitu method/masks=$MASKS method.views.sensor_dropout.sar=0.0)
+    PRE=(preprocessing=$pre method/masks=$MASKS method.views.sensor_dropout.sar=0.0)
 }
 
 for INPUT in $INPUTS; do
