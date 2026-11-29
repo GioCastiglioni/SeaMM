@@ -6,7 +6,6 @@ computed here: `seamm.data.seasons.doy_from_epoch_days` derives it downstream.
 """
 
 import datetime as dt
-import json
 import os
 import re
 
@@ -56,83 +55,6 @@ def epoch_days(value, fmt: str | None = None) -> int:
 
 def epoch_days_array(values, fmt: str | None = None) -> np.ndarray:
     return np.asarray([epoch_days(v, fmt) for v in values], dtype=np.int64)
-
-
-def geometry_centroid(geometry: dict) -> tuple[float, float]:
-    """(x, y) centroid of a GeoJSON geometry in its own coordinates.
-
-    Polygons use the area-weighted planar formula (holes subtract); other geometries, or degenerate
-    polygons, fall back to the mean of their vertices.
-    """
-    gtype, coords = geometry["type"], geometry["coordinates"]
-    polygons = [coords] if gtype == "Polygon" else coords if gtype == "MultiPolygon" else None
-    if polygons is not None:
-        area = cx = cy = 0.0
-        for poly in polygons:
-            for k, ring in enumerate(poly):
-                a, x, y = _ring_moments(np.asarray(ring, dtype=np.float64)[:, :2])
-                sign = 1.0 if k == 0 else -1.0  # exterior ring first, then holes
-                area += sign * abs(a)
-                cx += sign * abs(a) * x
-                cy += sign * abs(a) * y
-        if area > 0:
-            return cx / area, cy / area
-    pts = np.asarray(list(_iter_points(coords)), dtype=np.float64)
-    return float(pts[:, 0].mean()), float(pts[:, 1].mean())
-
-
-def _ring_moments(ring: np.ndarray) -> tuple[float, float, float]:
-    x, y = ring[:, 0], ring[:, 1]
-    x1, y1 = np.roll(x, -1), np.roll(y, -1)
-    cross = x * y1 - x1 * y
-    a = cross.sum() / 2.0
-    if a == 0:
-        return 0.0, float(x.mean()), float(y.mean())
-    return float(a), float(((x + x1) * cross).sum() / (6 * a)), float(((y + y1) * cross).sum() / (6 * a))
-
-
-def _iter_points(coords):
-    if len(coords) and isinstance(coords[0], (int, float)):
-        yield coords[:2]
-        return
-    for c in coords:
-        yield from _iter_points(c)
-
-
-def mgrs_square_center(tile: str) -> tuple[float, float]:
-    """(lat, lon) of the centre of the 100 km MGRS square of a tile id like 'T31TFJ' or '31tfj'.
-
-    Sentinel-2/HLS tiles (109.8 km) share the square's north-west corner, so the true tile centre is
-    about 5 km further south-east; a point of the tile can be up to ~85 km away from this one.
-    """
-    import mgrs
-
-    t = tile.upper()
-    t = t[1:] if t.startswith("T") else t
-    return tuple(float(v) for v in mgrs.MGRS().toLatLon(t + "5000050000"))
-
-
-def read_geojson(path: str) -> tuple[list[dict], str | None]:
-    """(feature properties, CRS name) of a GeoJSON file; each row keeps its geometry under '_geometry'."""
-    with open(path) as f:
-        data = json.load(f)
-    crs = (data.get("crs") or {}).get("properties", {}).get("name")
-    return [{**feat["properties"], "_geometry": feat.get("geometry")} for feat in data["features"]], crs
-
-
-_WGS84_NAMES = (None, "EPSG:4326", "urn:ogc:def:crs:OGC:1.3:CRS84", "urn:ogc:def:crs:EPSG::4326", "CRS84")
-
-
-def to_lat_lon(x, y, crs: str | None) -> tuple[np.ndarray, np.ndarray]:
-    """Reproject planar (x, y) in `crs` to (lat, lon) degrees; GeoJSON without CRS is lon/lat."""
-    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
-    if crs in _WGS84_NAMES:
-        return y, x
-    from pyproj import Transformer
-
-    # lists, not arrays: pyproj takes size-1 arrays down a deprecated scalar path
-    lon, lat = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(x.ravel().tolist(), y.ravel().tolist())
-    return np.asarray(lat, dtype=np.float64).reshape(x.shape), np.asarray(lon, dtype=np.float64).reshape(x.shape)
 
 
 def _plain(value):
@@ -273,43 +195,3 @@ class SITSDataset(Dataset):
     @staticmethod
     def download(*args, **kwargs) -> None:
         raise NotImplementedError("this dataset has no download helper")
-
-
-class GeoBenchSegmentation(SITSDataset):
-    """Single-date GEO-Bench segmentation task, processed layout:
-
-        root_path/metadata_formatted.geojson   (ID_PATCH, split_geobench, date, lat, lon)
-        root_path/DATA_S2/S2_<ID>.npy           [C+1, H, W]; the last channel (cloud probability) is dropped
-        root_path/ANNOTATIONS/ParcelIDs_<ID>.npy [H, W] class map
-
-    lat/lon come from the metadata (per patch).
-    """
-
-    split_names = {"train": "train", "val": "valid", "test": "test"}
-    download_hint = (
-        "No helper: build the processed layout from GEO-Bench and point root_path to it"
-    )
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.check_root("metadata_formatted.geojson")
-        rows, _ = read_geojson(os.path.join(self.root_path, "metadata_formatted.geojson"))
-        rows = [r for r in rows if r["split_geobench"] == self.split_names[self.split]]
-        self.samples = [
-            dict(id=str(r["ID_PATCH"]), days=epoch_days(r["date"]), lat=float(r["lat"]), lon=float(r["lon"]))
-            for r in rows
-        ]
-
-    def __len__(self) -> int:
-        return len(self.samples)
-
-    def __getitem__(self, i: int) -> dict:
-        s = self.samples[i]
-        arr = np.load(os.path.join(self.root_path, "DATA_S2", f"S2_{s['id']}.npy"), allow_pickle=False)
-        if arr.ndim != 3:
-            raise ValueError(f"{self.dataset_name}: expected [C, H, W] for S2_{s['id']}.npy, got {arr.shape}")
-        optical = torch.from_numpy(arr[:-1].astype(np.float32)).unsqueeze(1)
-        target = torch.from_numpy(
-            np.load(os.path.join(self.root_path, "ANNOTATIONS", f"ParcelIDs_{s['id']}.npy"), allow_pickle=False)
-        ).long()
-        return self.make_sample({OPTICAL: optical}, target, s["lat"], s["lon"], {OPTICAL: [s["days"]]})

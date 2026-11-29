@@ -1,6 +1,5 @@
-# MAESTRO (FLAIR-HUB base, MAE, group fusion): frozen reference encoder with native temporal handling
-# (every date is a set of tokens). optical -> s2, sar -> s1_asc, sar_desc -> s1_des (PASTIS: dataset=gb2_pastis_orbits,
-# temporal=maestro_dates, preprocessing=seg_raw; BEN-v2 / So2Sat: single date, sar_desc is absent, preprocessing=cls_raw).
+# MAESTRO (FLAIR-HUB base, MAE, group fusion): reference encoder with native temporal handling (every date is a set
+# of tokens). optical -> s2, sar -> s1_asc, sar_desc -> s1_des; scripts/run_gfm.sh holds the per-dataset settings.
 # Values enter raw, divided by norm_fac (MAESTRO's PASTIS config: S2 reflectance x 10000, S1 in dB / 20). So2Sat stores
 # S2 as reflectance in [0, 1]: use model.norm_fac.optical=1 there. The model reads 16 px crops (2 px patches); any
 # image size is tiled into crops and the maps are stitched, so no resizing (input_size follows the dataset).
