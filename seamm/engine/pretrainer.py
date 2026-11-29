@@ -227,8 +227,9 @@ class Pretrainer(BaseTrainer):
     afterwards, so validation losses are comparable across epochs and validation does not perturb
     training. The method may call collectives (global negatives): validation stops on every rank
     as soon as one rank runs out of batches, so ranks never wait on each other.
-    Checkpoints: last.pth (full state) and encoder.pth after every epoch, best.pth (lowest
-    `best_metric` among the validation scalars; optimizer state only with save_optimizer_in_best).
+    Checkpoints: last.pth (full state, removed once the pretraining completes) and encoder.pth after every
+    epoch, best.pth (lowest `best_metric` among the validation scalars; optimizer state only with
+    save_optimizer_in_best).
     """
 
     def __init__(self, module, optimizer, lr_scheduler, train_loader, val_loader=None, *, n_epochs: int,
@@ -345,6 +346,8 @@ class Pretrainer(BaseTrainer):
                 break
         if not stopped and is_main_process():
             open(self.path(ckpt.COMPLETED), "w").close()  # the launchers fine-tune only completed pretrainings
+            if os.path.exists(self.path(ckpt.LAST)):
+                os.remove(self.path(ckpt.LAST))  # downstream reads encoder.pth; last.pth only served to resume
         if self.wandb is not None:
             if self.best is not None:
                 self.wandb.summary({f"best/{self.best['metric']}": self.best["value"]})
