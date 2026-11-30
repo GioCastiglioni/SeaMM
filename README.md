@@ -58,7 +58,6 @@ downstream runs write `test_metrics.json`.
 Loaders never download on their own:
 - GEO-Bench-2 (PASTIS, BEN-v2, So2Sat, CloudSEN12, KuroSiwo): `tools/download_geobench2.py`, from the official
   `aialliance/<name>` Hugging Face repos;
-- CropTypeMapping South Sudan (the SustainBench / PANGAEA release): `tools/download_croptype.py`;
 - reference model weights: `tools/download_weights.py croma_base terramind_base dofa_base anysat maestro_flairhub`;
 - season composites (`dataset=<name>_cached`): `tools/composite_cache.py --dataset <name>`.
 
@@ -129,9 +128,8 @@ MODELS=croma_base INPUTS="pangaea6 composites" PARALLEL=4 sbatch --cpus-per-task
     --comment="..." scripts/run_gfm.sh
 # Downloads and composite caches (CPU)
 sbatch --comment="..." scripts/download_geobench2.sbatch pastis benv2 so2sat cloudsen12 kuro_siwo
-sbatch --comment="..." scripts/download_croptype.sbatch --country southsudan
 sbatch --comment="..." scripts/download_weights.sbatch croma_base terramind_base dofa_base anysat maestro_flairhub
-sbatch --comment="..." scripts/composite_cache.sbatch --dataset croptype_ss
+sbatch --comment="..." scripts/composite_cache.sbatch --dataset gb2_pastis
 ```
 
 `scripts/pretrain.sbatch`, `scripts/finetune.sbatch` and `scripts/run_pretrain_remm.sh` run single

@@ -1,8 +1,0 @@
-# CropTypeMapping South Sudan read from precomputed season composites (tools/composite_cache.py): same splits,
-# bands, statistics and targets as croptype_ss; use it only with temporal=season_composite.
-defaults:
-  - croptype_ss
-  - _self_
-
-_target_: seamm.data.datasets.composites.SeasonComposites
-cache_root: ${paths.data_root}/croptypemapping/southsudan_composites

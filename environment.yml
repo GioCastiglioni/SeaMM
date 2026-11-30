@@ -17,7 +17,7 @@ dependencies:
       - pandas==2.3.3
       - pyarrow==22.0.0
       - pyyaml==6.0.3
-      # GEO-Bench-2 (.tortilla) and CropTypeMapping
+      # GEO-Bench-2 (.tortilla)
       - h5py==3.16.0
       - rasterio==1.4.4
       # SSL4EO-S12 v1.1 streaming (zarr 2 API)

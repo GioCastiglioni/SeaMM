@@ -11,7 +11,7 @@
 #
 # Precomputes the season composites of a dataset (tools/composite_cache.py) read by dataset=<name>_cached;
 # ends with a raw-vs-cache check of the training preprocessing per split. Arguments go to the tool.
-#   sbatch --comment="CropTypeMapping season composites" scripts/composite_cache.sbatch --dataset croptype_ss
+#   sbatch --comment="PASTIS season composites" scripts/composite_cache.sbatch --dataset gb2_pastis
 
 set -euo pipefail
 pwd; hostname; date

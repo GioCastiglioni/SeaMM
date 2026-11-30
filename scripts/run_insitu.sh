@@ -12,17 +12,17 @@
 #SBATCH --time=1-00:00:00
 #SBATCH --gres=gpu:1
 
-# In-distribution experiments on GEO-Bench-2 (So2Sat, BEN-v2, CloudSEN12, KuroSiwo, PASTIS) and CropTypeMapping South
-# Sudan: CoMM (method=cr) pretraining of SeasonalMM with every (season, sensor) as a modality, frozen probing (PANGAEA
+# In-distribution experiments on GEO-Bench-2 (So2Sat, BEN-v2, CloudSEN12, KuroSiwo, PASTIS): CoMM (method=cr)
+# pretraining of SeasonalMM with every (season, sensor) as a modality, frozen probing (PANGAEA
 # protocol), fine-tuning and the same architecture trained from scratch (OlmoEarth recipe). Run directories:
 #   RUN_ROOT/<dataset>_cr_8mod[_<input>][_vitb]_seed<seed>/{pretrain, downstream[_lr<lr>], finetune_lr<lr>}
 #   RUN_ROOT/<dataset>_scratch[_<input>][_vitb]_seed<seed>/scratch_lr<lr>
 # Pick the lr of a sweep by val_best in test_metrics.json.
-# INPUTS for pastis and croptype_ss: pangaea6 (6 dates covering the seasons; an L-TAE per stem pools each season)
+# INPUTS for pastis: pangaea6 (6 dates covering the seasons; an L-TAE per stem pools each season)
 # and/or composites (one season composite per sensor, from scripts/composite_cache.sbatch). so2sat, benv2, cloudsen12
 # (S2 only) and kuro_siwo (post-event S1 only) have one date and run with pangaea6 only; images larger than the encoder
 # input (CloudSEN12, 512 px) are cropped in pretraining and training and tiled at evaluation (preprocessing seg_crop).
-# Environment (defaults): DATASETS ("so2sat benv2 cloudsen12 kuro_siwo pastis croptype_ss"), INPUTS (pangaea6),
+# Environment (defaults): DATASETS ("so2sat benv2 cloudsen12 kuro_siwo pastis"), INPUTS (pangaea6),
 # STAGES ("pretrain downstream"; also finetune, scratch), PROBE_LRS (1e-4), LRS ("1e-4 5e-4 1e-3"), UNFREEZE_AT (0.2),
 # BATCH (8), PRE_EPOCHS (100), DOWN_EPOCHS (80), WARMUP (5), MASKS (comm), SEED (0), RUN_ROOT (results/insitu),
 # USE_WANDB (true), WANDB_PROJECT (SeaMM-GB2), PARALLEL (1; runs sharing the GPU, logs in RUN_ROOT/logs), JOB_HOURS
@@ -37,7 +37,7 @@ check_comment
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 
 MASKS=${MASKS:-comm}
-DATASETS=${DATASETS:-"so2sat benv2 cloudsen12 kuro_siwo pastis croptype_ss"}
+DATASETS=${DATASETS:-"so2sat benv2 cloudsen12 kuro_siwo pastis"}
 SEED=${SEED:-0}
 RUN_ROOT=${RUN_ROOT:-$SEAMM_OUTPUT/insitu}
 USE_WANDB=${USE_WANDB:-true}
@@ -211,8 +211,8 @@ dataset_args() {  # sets DATA, PRE and DOWN for <dataset>; returns 1 if unknown,
            DOWN=(task=segmentation preprocessing=seg_crop decoder=upernet criterion=cross_entropy
                  val_batch_size=$BATCH)
            pre=pretrain_insitu_crop ;;
-    pastis|croptype_ss)
-           if [ "$1" = pastis ]; then DATA=(dataset=gb2_pastis); else DATA=(dataset=croptype_ss); fi
+    pastis)
+           DATA=(dataset=gb2_pastis)
            if [ "$INPUT" = pangaea6 ]; then DATA+=(temporal=pangaea6); pool=ltae
            else DATA=("${DATA[0]}_cached" temporal=season_composite); fi
            DOWN=(task=segmentation preprocessing=seg_default decoder=upernet criterion=cross_entropy

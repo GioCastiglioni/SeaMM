@@ -12,16 +12,16 @@
 #SBATCH --time=1-00:00:00
 #SBATCH --gres=gpu:1
 
-# Reference foundation models on GEO-Bench-2 and CropTypeMapping South Sudan, with the downstream protocol of
+# Reference foundation models on GEO-Bench-2, with the downstream protocol of
 # scripts/run_insitu.sh: frozen probing (STAGES downstream, PANGAEA) and fine-tuning (finetune, OlmoEarth). Run
 # directories: RUN_ROOT/<dataset>_<model>[_<input>]_seed<seed>/{downstream[_lr<lr>], finetune_lr<lr>}.
 # Single-date models (CROMA, TerraMind, DOFA) encode every date alone and an L-TAE aggregates them; AnySat and MAESTRO
-# read the dates with their own temporal mechanism. INPUTS for pastis and croptype_ss as in run_insitu.sh; the
+# read the dates with their own temporal mechanism. INPUTS for pastis as in run_insitu.sh; the
 # single-date datasets (so2sat, benv2, cloudsen12, kuro_siwo) run with pangaea6 only. On the single-sensor ones CROMA
 # uses the ViT of that sensor alone; images larger than the encoder input are cropped in training and tiled at
 # evaluation (preprocessing seg_crop), AnySat and MAESTRO with 224 px windows.
 # Environment (defaults): MODELS ("croma_base terramind_base dofa_base anysat maestro_flairhub"), DATASETS ("so2sat
-# benv2 cloudsen12 kuro_siwo pastis croptype_ss"), INPUTS (pangaea6), STAGES ("downstream finetune"), PROBE_LRS
+# benv2 cloudsen12 kuro_siwo pastis"), INPUTS (pangaea6), STAGES ("downstream finetune"), PROBE_LRS
 # (1e-4), LRS ("1e-4 5e-4 1e-3"), UNFREEZE_AT (0.2), BATCH (8), DOWN_EPOCHS (80), SEED (0), RUN_ROOT (results/gfm),
 # USE_WANDB (true), WANDB_PROJECT (SeaMM-GB2), OVERRIDES (extra Hydra overrides for every run), PARALLEL (1; runs
 # sharing the GPU, logs in RUN_ROOT/logs), JOB_HOURS (23.5), RESUME (1: continue the runs a previous job stopped;
@@ -34,7 +34,7 @@ check_comment
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 
 MODELS=${MODELS:-"croma_base terramind_base dofa_base anysat maestro_flairhub"}
-DATASETS=${DATASETS:-"so2sat benv2 cloudsen12 kuro_siwo pastis croptype_ss"}
+DATASETS=${DATASETS:-"so2sat benv2 cloudsen12 kuro_siwo pastis"}
 SEED=${SEED:-0}
 USE_WANDB=${USE_WANDB:-true}
 WANDB_PROJECT=${WANDB_PROJECT:-SeaMM-GB2}
@@ -101,7 +101,6 @@ TASK_benv2=(dataset=gb2_benv2 task=multilabel decoder=cls_linear criterion=bce)
 TASK_cloudsen12=(dataset=gb2_cloudsen12 task=segmentation decoder=upernet criterion=cross_entropy)
 TASK_kuro_siwo=(dataset=gb2_kuro_siwo task=segmentation decoder=upernet criterion=cross_entropy)
 TASK_pastis=(task=segmentation criterion=cross_entropy)
-TASK_croptype_ss=(task=segmentation criterion=cross_entropy)
 
 launch() {  # launch <log name> <command...>: in the foreground, or in the background with PARALLEL > 1
     local log=$1
@@ -137,8 +136,8 @@ recipe() {  # sets ARGS for <model> <dataset>
         esac
         return 0 ;;
     esac
-    # pastis / croptype_ss: the same frames for every model (S1 with both orbits merged)
-    if [ "$name" = pastis ]; then data=gb2_pastis; else data=croptype_ss; fi
+    # pastis: the same frames for every model (S1 with both orbits merged)
+    data=gb2_pastis
     if [ "$INPUT" = pangaea6 ]; then data=(dataset=$data temporal=pangaea6)
     else data=(dataset=${data}_cached temporal=season_composite); fi
     case $model in

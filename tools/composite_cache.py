@@ -7,7 +7,7 @@ The composites follow configs/temporal/season_composite.yaml on raw values; norm
 Each split ends with a check that the training preprocessing gives the same tensors from the cache and from
 the raw series. Default dest: cache_root of the <dataset>_cached config. Run it in a CPU job
 (scripts/composite_cache.sbatch):
-  python tools/composite_cache.py --dataset croptype_ss
+  python tools/composite_cache.py --dataset gb2_pastis
 """
 
 import argparse
