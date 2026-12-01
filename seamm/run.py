@@ -126,9 +126,10 @@ def setup_experiment(cfg: DictConfig, choices: dict | None = None) -> str:
         else:
             name = cfg.get("exp_name") or experiment_name(cfg, choices)
             exp_dir = os.path.join(str(cfg.paths.output_root), name)
-        if cfg.get("resume") and not os.path.isdir(exp_dir):
-            raise FileNotFoundError(f"resume=true but the experiment directory {exp_dir} does not exist; "
-                                    f"pass exp_dir=<existing run>")
+        # An explicit exp_dir that does not exist yet starts a new run (the trainer finds no last.pth);
+        # a generated name never matches an earlier run, so resuming needs exp_dir.
+        if cfg.get("resume") and not cfg.get("exp_dir") and not os.path.isdir(exp_dir):
+            raise FileNotFoundError(f"resume=true needs exp_dir=<existing run>; {exp_dir} does not exist")
         os.makedirs(exp_dir, exist_ok=True)
         fname = "config.yaml" if not os.path.exists(os.path.join(exp_dir, "config.yaml")) else "config_resume.yaml"
         with open(os.path.join(exp_dir, fname), "w") as f:
