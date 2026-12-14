@@ -105,6 +105,11 @@ class SeasonalMM(nn.Module):
             stem_name, stream_bands[st], input_size=self.input_size, **stem_cfg)) for st in self.streams})
         first = self._stem_module(self.streams[0])
         self.stem_channels = list(first.out_channels)
+        # Hybrid pyramid: the stem levels it uses (default all) and, for single-resolution stems, their neck scales
+        # followed by the fusion output's (default None: the levels already form a pyramid).
+        self.stem_pyramid = list(getattr(first, "pyramid_levels", None) or range(len(self.stem_channels)))
+        self.stem_neck = getattr(first, "neck_scales", None)
+        self.stem_frozen = bool(getattr(first, "frozen_backbone", False))
 
         self.fusion = FusionTransformer(**fusion)
         self.width = D = self.fusion.width
@@ -198,12 +203,12 @@ class SeasonalMM(nn.Module):
             return [k * self.width] * len(self.pyramid_layers)
         S = len(self.streams)
         k_stem = N_SLOTS * S if self.group_agg == "concat" else S
-        return [k_stem * c for c in self.stem_channels] + [k * self.width]
+        return [k_stem * self.stem_channels[i] for i in self.stem_pyramid] + [k * self.width]
 
     @property
     def neck_scales(self) -> list[float] | None:
         if self.pyramid_source == "hybrid":
-            return None
+            return list(self.stem_neck) if self.stem_neck else None
         n = len(self.pyramid_layers)
         return [NECK_SCALES[int(4 * i / n)] for i in range(n)]
 
@@ -326,7 +331,7 @@ class SeasonalMM(nn.Module):
         if self._frozen:
             with torch.no_grad():
                 return list(run(b_idx, t_idx, s_idx, bm))
-        if not (self.stem_checkpoint and torch.is_grad_enabled()):
+        if not (self.stem_checkpoint and torch.is_grad_enabled()) or self.stem_frozen:
             return list(run(b_idx, t_idx, s_idx, bm))
         k, parts = self.stem_checkpoint, []
         for a in range(0, b_idx.numel(), k):
@@ -654,7 +659,7 @@ class SeasonalMM(nn.Module):
             kept_slots[self.unit_slot[cap["units"]]] = True
             kept = kept_slots[torch.arange(N_SLOTS * S, device=device) // S]
         valid = enc["level_present"] & kept
-        return ([self._aggregate_levels(lv, valid) for lv in enc["levels"]]
+        return ([self._aggregate_levels(enc["levels"][i], valid) for i in self.stem_pyramid]
                 + [self._token_map(cap["out"], cap, enc)])
 
     def load_pretrained(self, path: str, logger=None, prefix: str | None = None) -> dict:

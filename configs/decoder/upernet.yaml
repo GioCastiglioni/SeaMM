@@ -7,3 +7,4 @@ finetune: false
 pool_scales: [1, 2, 3, 6]
 dropout: 0.0
 groups: null  # e.g. [S] to probe a subset of encoder.group_names
+in_proj: null  # channels of a 1x1 conv per level before the neck (null: none)

@@ -133,7 +133,8 @@ class TerraMind(GFMEncoder):
     """Single-date TerraMind v1. S2L2A and S1GRD tokens (whichever sensors are present) go through one
     transformer; per-modality tokens are averaged back to one [B, N, D] grid ("mean" merge, as PANGAEA).
     features: tokens after blocks `output_layers` as [B, D, H/16, W/16] (the last one after the final norm);
-    pooled: mean of the final normalised merged tokens."""
+    modality_features: the same levels per sensor, without the merge; pooled: mean of the final normalised
+    merged tokens."""
 
     def __init__(self, input_bands: dict, input_size: int = 224, weights: str | None = None, size: str = "base",
                  output_layers: list | None = None, neck_scales: list | None = (4, 2, 1, 0.5),
@@ -172,19 +173,20 @@ class TerraMind(GFMEncoder):
         self.encoder_norm = norm_layer(dim)
         self.init_weights()
 
-    def _encode(self, x: dict, layers) -> tuple:
+    def _run(self, x: dict, layers) -> tuple:
+        """Tokens of every sensor after `layers` [B, sum N_s, D], the sensors, their token counts and the grid."""
         frames = self.single_date(x)
-        tokens, mods = [], []
+        tokens, names = [], []
         for s in ("sar", "optical"):  # same token order as PANGAEA
             if s not in frames:
                 continue
             if frames[s].shape[1] != CHANNELS[s]:
                 raise ValueError(f"{s} has {frames[s].shape[1]} channels, TerraMind needs {CHANNELS[s]}")
             tokens.append(self.encoder_embeddings[EMBED_KEYS[s]](frames[s]))
-            mods.append(tokens[-1].shape[1])
+            names.append(s)
         if not tokens:
             raise ValueError("x['frames'] has no optical or sar input")
-        h = frames[next(s for s in ("sar", "optical") if s in frames)].shape[-1]
+        h = frames[names[0]].shape[-1]
         t = torch.cat(tokens, dim=1)
         out = []
         for i, block in enumerate(self.encoder):
@@ -192,12 +194,25 @@ class TerraMind(GFMEncoder):
             if i in layers:
                 out.append(t)
         out[-1] = self.encoder_norm(t)
-        merged = [torch.stack(torch.split(o, mods, dim=1), dim=1).mean(dim=1) for o in out]
-        return merged, h // PATCH
+        return out, names, [tk.shape[1] for tk in tokens], h // PATCH
+
+    def _encode(self, x: dict, layers) -> tuple:
+        out, _, mods, g = self._run(x, layers)
+        return [torch.stack(torch.split(o, mods, dim=1), dim=1).mean(dim=1) for o in out], g
+
+    @staticmethod
+    def _grid(o: torch.Tensor, g: int) -> torch.Tensor:
+        return o.permute(0, 2, 1).reshape(o.shape[0], -1, g, g).contiguous()
 
     def features(self, x: dict) -> list:
         out, g = self._encode(x, self.output_layers)
-        return [o.permute(0, 2, 1).reshape(o.shape[0], -1, g, g).contiguous() for o in out]
+        return [self._grid(o, g) for o in out]
+
+    def modality_features(self, x: dict) -> dict:
+        """{sensor: levels as in features} for every sensor of x, from one pass over all their tokens."""
+        out, names, mods, g = self._run(x, self.output_layers)
+        parts = [torch.split(o, mods, dim=1) for o in out]
+        return {s: [self._grid(p[k], g) for p in parts] for k, s in enumerate(names)}
 
     def pooled(self, x: dict) -> torch.Tensor:
         out, _ = self._encode(x, [self.depth - 1])

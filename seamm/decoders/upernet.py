@@ -142,19 +142,26 @@ class UperNetHead(nn.Module):
 
 
 class UperNet(EncoderDecoder):
-    """encoder(x, out='features') -> Feature2Pyramid(encoder.neck_scales) -> UperNet head ->
-    logits upsampled to the input size: [B, num_classes, H, W]."""
+    """encoder(x, out='features') -> [1x1 conv per level to `in_proj` channels] -> Feature2Pyramid(encoder.neck_scales)
+    -> UperNet head -> logits upsampled to the input size: [B, num_classes, H, W]."""
 
     def __init__(self, encoder: nn.Module, num_classes: int, channels: int = 512, finetune: bool = False,
                  pool_scales=(1, 2, 3, 6), dropout: float = 0.0, groups: list[str] | None = None,
-                 downstream_modules=("slot_pool",)):
+                 downstream_modules=("slot_pool",), in_proj: int | None = None):
         super().__init__(encoder, finetune, groups, downstream_modules)
         in_channels = list(encoder.output_dims)
+        self.in_proj = None
+        if in_proj:  # trained with the decoder, also when probing
+            self.in_proj = nn.ModuleList(nn.Conv2d(c, int(in_proj), 1) for c in in_channels)
+            in_channels = [int(in_proj)] * len(in_channels)
         self.neck = Feature2Pyramid(in_channels, getattr(encoder, "neck_scales", None))
         self.head = UperNetHead(in_channels, channels, num_classes, pool_scales, dropout)
         self.num_classes = num_classes
 
     def forward(self, x: dict, output_size=None) -> torch.Tensor:
-        logits = self.head(self.neck(self.encode(x, out="features")))
+        feats = self.encode(x, out="features")
+        if self.in_proj is not None:
+            feats = [p(f) for p, f in zip(self.in_proj, feats)]
+        logits = self.head(self.neck(feats))
         size = tuple(output_size) if output_size is not None else spatial_size(x)
         return F.interpolate(logits, size=size, mode="bilinear", align_corners=False)
