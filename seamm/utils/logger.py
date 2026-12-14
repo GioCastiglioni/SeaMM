@@ -98,8 +98,21 @@ class WandbLogger:
             get_logger().warning("wandb is not installed: wandb logging disabled")
             return
         self.run_id = run_id or wandb.util.generate_id()
-        self.run = wandb.init(project=project, entity=entity, name=name, id=self.run_id, resume="allow",
-                              config=config, dir=directory, tags=tags, mode=mode, group=group, job_type=job_type)
+        kwargs = dict(project=project, entity=entity, name=name, resume="allow", config=config, dir=directory,
+                      tags=tags, mode=mode, group=group, job_type=job_type)
+        try:
+            self.run = wandb.init(id=self.run_id, **kwargs)
+        except wandb.errors.CommError as e:
+            # A resumed run whose wandb run was deleted continues in a new wandb run.
+            if run_id is None or "deleted" not in str(e):
+                raise
+            get_logger().warning(f"wandb run {run_id} was deleted; logging to a new wandb run")
+            self.run_id = wandb.util.generate_id()
+            try:
+                self.run = wandb.init(id=self.run_id, **kwargs)
+            except Exception as e2:  # training must not die for logging: train.log keeps the metrics
+                get_logger().warning(f"wandb could not start a new run ({e2}); wandb logging disabled")
+                self.run, self.run_id = None, None
 
     @property
     def active(self) -> bool:
