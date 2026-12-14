@@ -15,6 +15,7 @@ trainer:
   best_metric: loss       # any validation scalar returned by the method
   best_mode: min
   save_optimizer_in_best: false
+  keep_last: false        # keep last.pth (model, method, optimizer, scheduler) after COMPLETED, to continue training later
   nan_check: log          # log | step | off
   max_skipped_steps: 10
   time_budget_hours: null # stop cleanly before an epoch that would not fit (SLURM chains)

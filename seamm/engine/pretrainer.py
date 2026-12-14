@@ -235,7 +235,7 @@ class Pretrainer(BaseTrainer):
     def __init__(self, module, optimizer, lr_scheduler, train_loader, val_loader=None, *, n_epochs: int,
                  exp_dir: str, device, seed: int = 0, val_seed: int | None = None, val_steps: int | None = None,
                  best_metric: str = "loss", best_mode: str = "min", save_optimizer_in_best: bool = False,
-                 **kwargs):
+                 keep_last: bool = False, **kwargs):
         super().__init__(module, optimizer, lr_scheduler, train_loader, n_epochs=n_epochs, exp_dir=exp_dir,
                          device=device, **kwargs)
         self.val_loader = val_loader
@@ -245,6 +245,7 @@ class Pretrainer(BaseTrainer):
         self.best_metric = best_metric
         self.best_mode = best_mode
         self.save_optimizer_in_best = save_optimizer_in_best
+        self.keep_last = bool(keep_last)
         self._ctx = None
         if not hasattr(self.net, "model") or not hasattr(self.net, "method"):
             raise TypeError("Pretrainer expects a PretrainModule (attributes .model and .method)")
@@ -346,7 +347,7 @@ class Pretrainer(BaseTrainer):
                 break
         if not stopped and is_main_process():
             open(self.path(ckpt.COMPLETED), "w").close()  # the launchers fine-tune only completed pretrainings
-            if os.path.exists(self.path(ckpt.LAST)):
+            if not self.keep_last and os.path.exists(self.path(ckpt.LAST)):
                 os.remove(self.path(ckpt.LAST))  # downstream reads encoder.pth; last.pth only served to resume
         if self.wandb is not None:
             if self.best is not None:
